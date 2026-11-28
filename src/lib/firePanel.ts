@@ -5,7 +5,7 @@
 // The rules, as agreed:
 //
 //   * Health starts at 100%.
-//   * A fire knocks off 30, a fault 10, a disablement 15.
+//   * A fire knocks off 5, a fault 3, a disablement 5.
 //   * Fires and faults recover on their own: once 24 hours have passed since
 //     the last fire or fault was logged, with no new fire or fault in that
 //     time, every fire/fault hit comes back and health returns to where it
@@ -14,6 +14,10 @@
 //   * Disablements never recover on their own. Each one is logged against a
 //     zone or device, and only logging that zone as re-enabled gives its 15
 //     back. Enabling is the only thing that raises health directly.
+//
+// The amounts come from HIT below, applied to every report in the log
+// whenever health is worked out. Change them and the whole history follows,
+// rather than older reports keeping whatever they were logged at.
 //
 // Everything here is a pure function of the logged events and the current
 // time. Nothing is stored as "the health": it is recalculated, so it can
@@ -31,9 +35,8 @@ export interface FirePanelEvent {
    *  controller can log something after the fact. The 24-hour clock runs
    *  from this, not from when the report was typed. */
   at: number;
-  /** What it took off health, fixed at the time it was logged — so if the
-   *  amounts are ever changed, the history doesn't rewrite itself. 0 for an
-   *  enable. */
+  /** What it took off health when it was logged, kept for the record. Health
+   *  itself is worked out from HIT, not from this. 0 for an enable. */
   points: number;
   /** Zone or device. Required for a disablement; copied onto an enable from
    *  the disablement it closes. */
@@ -47,7 +50,12 @@ export interface FirePanelEvent {
 }
 
 /** How much each event takes off. */
-export const HIT: Record<FireHitType, number> = { fire: 30, fault: 10, disablement: 15 };
+export const HIT: Record<FireHitType, number> = { fire: 5, fault: 3, disablement: 5 };
+
+/** What an event is worth now: its type's amount, never the stored figure. */
+export function pointsFor(e: Pick<FirePanelEvent, 'type'>): number {
+  return e.type === 'enable' ? 0 : HIT[e.type];
+}
 
 /** How long the panel has to stay free of fires and faults before their hits
  *  come back. */
@@ -119,7 +127,7 @@ export function panelStateAt(allEvents: FirePanelEvent[], now: number): PanelSta
   const enabledIds = new Set(events.filter((e) => e.type === 'enable' && e.enables).map((e) => e.enables as string));
   const openDisablements = events.filter((e) => e.type === 'disablement' && !enabledIds.has(e.id)).sort(byTime);
 
-  const lost = live.reduce((n, e) => n + e.points, 0) + openDisablements.reduce((n, e) => n + e.points, 0);
+  const lost = live.reduce((n, e) => n + pointsFor(e), 0) + openDisablements.reduce((n, e) => n + pointsFor(e), 0);
 
   return {
     health: Math.max(0, Math.min(100, 100 - lost)),
@@ -173,6 +181,74 @@ export function healthHistory(events: FirePanelEvent[], now: number, days = 7): 
   for (let t = start; t <= now; t += step) out.push({ at: t, health: panelStateAt(events, t).health });
   if (out[out.length - 1]?.at !== now) out.push({ at: now, health: panelStateAt(events, now).health });
   return out;
+}
+
+// ---- Viewing a slice of the log --------------------------------------------
+
+export type LogRange = '24h' | '7d' | '30d' | '12m' | 'all';
+
+export const LOG_RANGES: { key: LogRange; label: string; ms: number | null }[] = [
+  { key: '24h', label: 'Last 24 hours', ms: 24 * 60 * 60 * 1000 },
+  { key: '7d', label: 'Last 7 days', ms: 7 * 24 * 60 * 60 * 1000 },
+  { key: '30d', label: 'Last 30 days', ms: 30 * 24 * 60 * 60 * 1000 },
+  { key: '12m', label: 'Last 12 months', ms: 365 * 24 * 60 * 60 * 1000 },
+  { key: 'all', label: 'All time', ms: null },
+];
+
+export type LogTypeFilter = 'all' | FireEventType;
+
+/** The log entries inside a time window and of a kind. A "24 hours clear"
+ *  line counts as a fire/fault entry, since that's what it's about. */
+export function filterLog(log: LogEntry[], range: LogRange, type: LogTypeFilter, now: number): LogEntry[] {
+  const ms = LOG_RANGES.find((r) => r.key === range)?.ms ?? null;
+  return log.filter((l) => {
+    if (ms !== null && l.at < now - ms) return false;
+    if (type === 'all') return true;
+    return l.kind === 'event' ? l.event.type === type : type === 'fire' || type === 'fault';
+  });
+}
+
+/** One flat row per log line, the shape both exports use. */
+export interface LogRow {
+  at: number;
+  kind: string;
+  zone: string;
+  notes: string;
+  by: string;
+  loggedAt: number | null;
+  before: number;
+  after: number;
+}
+
+export function logRows(entries: LogEntry[]): LogRow[] {
+  return entries.map((l) => {
+    if (l.kind === 'cleared') {
+      const f = l.run.filter((e) => e.type === 'fire').length;
+      const t = l.run.filter((e) => e.type === 'fault').length;
+      const what = [f && `${f} fire${f === 1 ? '' : 's'}`, t && `${t} fault${t === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+      return {
+        at: l.at,
+        kind: '24 hours clear',
+        zone: '',
+        notes: `Health restored: ${what} no longer counted`,
+        by: 'Automatic',
+        loggedAt: null,
+        before: l.before,
+        after: l.after,
+      };
+    }
+    const e = l.event;
+    return {
+      at: e.at,
+      kind: EVENT_LABEL[e.type],
+      zone: e.zone ?? '',
+      notes: e.note ?? '',
+      by: e.createdByName,
+      loggedAt: e.createdAt,
+      before: l.before,
+      after: l.after,
+    };
+  });
 }
 
 // ---- Presentation helpers -------------------------------------------------

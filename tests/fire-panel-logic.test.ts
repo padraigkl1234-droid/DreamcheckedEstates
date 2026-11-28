@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest';
 import {
   HIT,
   buildLog,
+  filterLog,
+  logRows,
   canDeleteEvent,
   formatRemaining,
   healthBand,
@@ -34,39 +36,45 @@ const health = (events: FirePanelEvent[], atHours: number) => panelStateAt(event
 
 describe('fires and faults', () => {
   it('start at 100 and take their points', () => {
+    expect(HIT).toEqual({ fire: 5, fault: 3, disablement: 5 });
     expect(health([], 0)).toBe(100);
-    expect(health([ev('fire', 0)], 0)).toBe(70);
-    expect(health([ev('fault', 0)], 0)).toBe(90);
+    expect(health([ev('fire', 0)], 0)).toBe(95);
+    expect(health([ev('fault', 0)], 0)).toBe(97);
+  });
+
+  it('score by the current amounts, not whatever a report was logged at', () => {
+    // A report filed under the old scale (30) counts at today's 5.
+    expect(health([ev('fire', 0, { points: 30 })], 0)).toBe(95);
   });
 
   it('come back after exactly 24 hours clear', () => {
     const events = [ev('fire', 0)];
-    expect(health(events, 23.99)).toBe(70);
+    expect(health(events, 23.99)).toBe(95);
     expect(health(events, 24)).toBe(100);
     expect(panelStateAt(events, H).clearAt).toBe(24 * H);
   });
 
   it('a new fire or fault inside the 24 hours restarts the clock for all of them', () => {
     const events = [ev('fire', 0), ev('fault', 20)];
-    expect(health(events, 30)).toBe(60);
+    expect(health(events, 30)).toBe(92);
     expect(panelStateAt(events, 30 * H).clearAt).toBe(44 * H);
     expect(health(events, 44)).toBe(100);
   });
 
   it('one that arrives after the window does not revive an earlier one', () => {
-    expect(health([ev('fire', 0), ev('fault', 30)], 31)).toBe(90);
+    expect(health([ev('fire', 0), ev('fault', 30)], 31)).toBe(97);
   });
 });
 
 describe('disablements and enables', () => {
   it('a disablement never recovers on its own', () => {
-    expect(health([ev('disablement', 0, { zone: 'Z4' })], 1000)).toBe(85);
+    expect(health([ev('disablement', 0, { zone: 'Z4' })], 1000)).toBe(95);
   });
 
   it('enabling gives back exactly what that disablement took', () => {
     const d = ev('disablement', 0, { zone: 'Z4' });
     const e = ev('enable', 5, { enables: d.id });
-    expect(health([d, e], 4)).toBe(85);
+    expect(health([d, e], 4)).toBe(95);
     expect(health([d, e], 5)).toBe(100);
   });
 
@@ -78,14 +86,16 @@ describe('disablements and enables', () => {
 
   it('survives a fire clearing around it', () => {
     const events = [ev('disablement', 0, { zone: 'Z' }), ev('fire', 1)];
-    expect(health(events, 2)).toBe(55);
-    expect(health(events, 25)).toBe(85);
+    expect(health(events, 2)).toBe(90);
+    expect(health(events, 25)).toBe(95);
   });
 });
 
 describe('limits', () => {
   it('floors at 0', () => {
-    expect(health([ev('fire', 0), ev('fire', 1), ev('fire', 2), ev('fire', 3)], 4)).toBe(0);
+    // 21 fires an hour apart is 105% lost, all inside one run.
+    const fires = Array.from({ length: 21 }, (_, i) => ev('fire', i));
+    expect(health(fires, 21)).toBe(0);
   });
 
   it('ignores anything dated after now', () => {
@@ -97,14 +107,48 @@ describe('the log', () => {
   it('shows before and after for each report, and a line when a run clears', () => {
     const log = buildLog([ev('fire', 0), ev('fault', 2)], 30 * H);
     expect(log.map((l) => [l.kind, l.before, l.after])).toEqual([
-      ['cleared', 60, 100],
-      ['event', 70, 60],
-      ['event', 100, 70],
+      ['cleared', 92, 100],
+      ['event', 95, 92],
+      ['event', 100, 95],
     ]);
   });
 
   it('has no clear line until the 24 hours are up', () => {
     expect(buildLog([ev('fire', 0)], 5 * H).every((l) => l.kind === 'event')).toBe(true);
+  });
+});
+
+describe('viewing a slice of the log', () => {
+  const events = [
+    ev('disablement', 0, { zone: 'Z' }), // 400 days before "now"
+    ev('fault', 9000),                    // ~25 days before
+    ev('fire', 9500),                     // ~4 days before
+    ev('fault', 9590),                    // 10h before
+  ];
+  const now = 9600 * H;
+  const log = buildLog(events, now);
+  const kinds = (range: Parameters<typeof filterLog>[1], type: Parameters<typeof filterLog>[2] = 'all') =>
+    filterLog(log, range, type, now).map((l) => (l.kind === 'event' ? l.event.type : 'cleared'));
+
+  it('narrows by period', () => {
+    expect(kinds('24h')).toEqual(['fault']);
+    expect(kinds('7d')).toEqual(['fault', 'cleared', 'fire']);
+    expect(kinds('30d')).toEqual(['fault', 'cleared', 'fire', 'cleared', 'fault']);
+    expect(kinds('12m')).toHaveLength(5);
+    expect(kinds('all')).toHaveLength(6);
+  });
+
+  it('narrows by kind, keeping the clear lines with fires and faults', () => {
+    expect(kinds('all', 'disablement')).toEqual(['disablement']);
+    expect(kinds('7d', 'fire')).toEqual(['cleared', 'fire']);
+  });
+
+  it('turns lines into export rows', () => {
+    const rows = logRows(filterLog(log, '7d', 'all', now));
+    expect(rows.map((r) => r.kind)).toEqual(['Fault', '24 hours clear', 'Fire']);
+    expect(rows[1].by).toBe('Automatic');
+    expect(rows[1].loggedAt).toBeNull();
+    expect([rows[2].before, rows[2].after]).toEqual([95, 90]);
   });
 });
 

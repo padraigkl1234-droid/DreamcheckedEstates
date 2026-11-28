@@ -18,7 +18,9 @@ import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where } from 'fi
 import {
   Ban,
   Flame,
-  Info,
+  ChevronDown,
+  FileSpreadsheet,
+  FileText,
   Loader2,
   Plus,
   Power,
@@ -35,13 +37,24 @@ import { useProfile } from '@/components/ProfileProvider';
 import { FirePanelArt, HealthBar } from '@/components/FirePanelArt';
 import { featureEnabled, profileName } from '@/lib/teams';
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
   BAND_COLOUR,
   BAND_LABEL,
   CLEAR_MS,
   EVENT_LABEL,
   HIT,
   MAX_BACKDATE_MS,
-  SELF_DELETE_MS,
+  LOG_RANGES,
+  filterLog,
+  logRows,
+  pointsFor,
   buildLog,
   canDeleteEvent,
   formatRemaining,
@@ -52,6 +65,8 @@ import {
   type FireEventType,
   type FirePanelEvent,
   type LogEntry,
+  type LogRange,
+  type LogTypeFilter,
 } from '@/lib/firePanel';
 
 const genId = () => `fpe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -279,7 +294,7 @@ function ReportForm({
                         Disabled {stamp(d.at)} by {d.createdByName}
                       </span>
                     </span>
-                    <span className="shrink-0 text-xs font-semibold text-ok-darker">+{d.points}%</span>
+                    <span className="shrink-0 text-xs font-semibold text-ok-darker">+{pointsFor(d)}%</span>
                   </label>
                 ))}
               </div>
@@ -381,7 +396,6 @@ function ReportForm({
 
 // ---- The page -----------------------------------------------------------------
 
-type LogFilter = 'all' | FireEventType;
 
 export default function FirePanelPage() {
   const { user } = useAuth();
@@ -426,7 +440,9 @@ export default function FirePanelPage() {
   const band = healthBand(state.health);
 
   const [form, setForm] = useState<{ type: FireEventType; enables?: string } | null>(null);
-  const [filter, setFilter] = useState<LogFilter>('all');
+  const [filter, setFilter] = useState<LogTypeFilter>('all');
+  const [range, setRange] = useState<LogRange>('all');
+  const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
   const [shown, setShown] = useState(40);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
@@ -478,11 +494,28 @@ export default function FirePanelPage() {
     );
   }
 
-  const filtered = log.filter((l) => filter === 'all' || (l.kind === 'event' ? l.event.type === filter : filter === 'fire' || filter === 'fault'));
+  const filtered = filterLog(log, range, filter, now);
+  const rangeLabel = LOG_RANGES.find((r) => r.key === range)?.label ?? 'All time';
+  const kindLabel = filter === 'all' ? 'All kinds' : `${EVENT_LABEL[filter]}s only`;
+
+  // Exports take exactly what the log is showing: the chosen period and kind.
+  const runExport = async (kind: 'xlsx' | 'pdf') => {
+    setExporting(kind);
+    try {
+      const mod = await import('@/lib/firePanelExport');
+      const meta = { teamName: team?.name ?? 'INVICTUS', rangeLabel, kindLabel, healthNow: state.health, generatedAt: new Date() };
+      if (kind === 'xlsx') await mod.exportLogXlsx(logRows(filtered), meta);
+      else await mod.exportLogPdf(logRows(filtered), meta);
+    } catch (err) {
+      console.error('Fire panel export failed:', err);
+    } finally {
+      setExporting(null);
+    }
+  };
   const recent = log.filter((l): l is Extract<LogEntry, { kind: 'event' }> => l.kind === 'event').slice(0, 5);
   const fires = state.activeIncidents.filter((e) => e.type === 'fire').length;
   const faults = state.activeIncidents.filter((e) => e.type === 'fault').length;
-  const incidentLoss = state.activeIncidents.reduce((n, e) => n + e.points, 0);
+  const incidentLoss = state.activeIncidents.reduce((n, e) => n + pointsFor(e), 0);
 
   return shell(
     <div className="mx-auto max-w-[1180px] px-9 py-[30px] max-md:px-4 max-md:py-5">
@@ -586,10 +619,10 @@ export default function FirePanelPage() {
                       <p className="break-words text-[15px] font-medium text-ink">{d.zone || 'Unnamed zone'} disabled</p>
                       <p className="text-[13px] text-ink-dim">
                         Since {stamp(d.at)} · {d.createdByName}
-                        <span className="font-semibold text-danger-deep sm:hidden"> · −{d.points}%</span>
+                        <span className="font-semibold text-danger-deep sm:hidden"> · −{pointsFor(d)}%</span>
                       </p>
                     </div>
-                    <span className="shrink-0 text-sm font-semibold text-danger-deep max-sm:hidden">−{d.points}%</span>
+                    <span className="shrink-0 text-sm font-semibold text-danger-deep max-sm:hidden">−{pointsFor(d)}%</span>
                     {canLog && (
                       <button
                         onClick={() => setForm({ type: 'enable', enables: d.id })}
@@ -638,8 +671,56 @@ export default function FirePanelPage() {
       <section className="mt-4 rounded-2xl bg-card px-[26px] py-[22px] max-md:px-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-[19px] font-semibold text-ink">Log</h2>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => runExport('xlsx')}
+              disabled={!!exporting || filtered.length === 0}
+              title={filtered.length === 0 ? 'Nothing in this view to export' : `Download ${rangeLabel.toLowerCase()} as an Excel sheet`}
+              className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {exporting === 'xlsx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />}
+              Excel
+            </button>
+            <button
+              onClick={() => runExport('pdf')}
+              disabled={!!exporting || filtered.length === 0}
+              title={filtered.length === 0 ? 'Nothing in this view to export' : `Download ${rangeLabel.toLowerCase()} as a PDF`}
+              className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {exporting === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
+              PDF
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button className="flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-[13px] font-medium text-ink transition-colors hover:border-ink data-[state=open]:border-ink">
+                <span className="text-ink-dim">View:</span> {rangeLabel}
+                <ChevronDown className="h-3.5 w-3.5 text-ink-dim" />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-48">
+              <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Show the log for</DropdownMenuLabel>
+              <DropdownMenuRadioGroup
+                value={range}
+                onValueChange={(v) => {
+                  setRange(v as LogRange);
+                  setShown(40);
+                }}
+              >
+                {LOG_RANGES.map((r) => (
+                  <DropdownMenuRadioItem key={r.key} value={r.key} className="cursor-pointer">
+                    {r.label}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
           <div className="flex flex-wrap gap-1.5">
-            {(['all', 'fire', 'fault', 'disablement', 'enable'] as LogFilter[]).map((f) => (
+            {(['all', 'fire', 'fault', 'disablement', 'enable'] as LogTypeFilter[]).map((f) => (
               <button
                 key={f}
                 onClick={() => setFilter(f)}
@@ -654,7 +735,13 @@ export default function FirePanelPage() {
         </div>
 
         {filtered.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink-dim">{log.length === 0 ? 'The log is empty.' : 'Nothing of that kind in the log.'}</p>
+          <p className="py-8 text-center text-sm text-ink-dim">
+            {log.length === 0
+              ? 'The log is empty.'
+              : range === 'all'
+                ? 'Nothing of that kind in the log.'
+                : `Nothing ${filter === 'all' ? '' : `of that kind `}logged in the ${rangeLabel.toLowerCase()}.`}
+          </p>
         ) : (
           <div className="-mx-[26px] -mb-[22px] mt-3 max-md:-mx-4">
             {filtered.slice(0, shown).map((l, i) => {
@@ -729,23 +816,6 @@ export default function FirePanelPage() {
             )}
           </div>
         )}
-      </section>
-
-      {/* How it's scored */}
-      <section className="mt-4 rounded-2xl bg-card px-[26px] py-[22px] max-md:px-4">
-        <h2 className="flex items-center gap-2 text-[15px] font-semibold text-ink">
-          <Info className="h-4 w-4 text-ink-dim" /> How health is worked out
-        </h2>
-        <ul className="mt-2 grid gap-x-8 gap-y-1.5 text-sm text-ink-muted md:grid-cols-2">
-          <li>Health starts at 100%.</li>
-          <li>
-            A fire takes {HIT.fire}%, a fault {HIT.fault}%, a disablement {HIT.disablement}%.
-          </li>
-          <li>Fires and faults come back once 24 hours pass with no new fire or fault. A new one restarts the clock for all of them.</li>
-          <li>A disablement only comes back when that zone is logged as enabled.</li>
-          <li>Whoever logged a report can take it back for {SELF_DELETE_MS / 60_000} minutes. After that, only a commander can remove it.</li>
-          <li>Viewers can see the panel but can&apos;t log changes.</li>
-        </ul>
       </section>
 
       {form && (
