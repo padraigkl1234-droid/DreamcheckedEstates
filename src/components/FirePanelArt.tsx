@@ -12,6 +12,10 @@
 // fire, a live fault and any open disablement, and the sounder on top rattles
 // while a fire is live. The colours are fixed hex, not theme tokens: they
 // are the illustration's own.
+//
+// Phones get a compact size (the max-sm: classes throughout): a narrower
+// panel, smaller type, lamps and buttons, so the whole thing sits on one
+// screen without anything crowding or being cut off. Desktop is unchanged.
 
 import React from 'react';
 import { Ban, Flame, Power, Wrench } from 'lucide-react';
@@ -87,7 +91,7 @@ function Face({ band }: { band: HealthBand }) {
 
 function Sounder({ ringing }: { ringing: boolean }) {
   return (
-    <svg viewBox="0 0 120 84" className="h-auto w-[112px]" aria-hidden>
+    <svg viewBox="0 0 120 84" className="h-auto w-[112px] max-sm:w-[84px]" aria-hidden>
       {ringing && (
         <g stroke={INK} strokeWidth={4} strokeLinecap="round" fill="none" className="fp-flash-fast">
           <path d="M14 30 Q6 42 14 54" />
@@ -113,7 +117,7 @@ function Led({ label, colour, on, fast }: { label: string; colour: string; on: b
   return (
     <div className="flex flex-col items-center gap-1.5">
       <span
-        className={`block h-[26px] w-[26px] rounded-full border-[3px] ${on ? (fast ? 'fp-flash-fast' : 'fp-flash') : ''}`}
+        className={`block h-[26px] w-[26px] rounded-full border-[3px] max-sm:h-5 max-sm:w-5 max-sm:border-[2.5px] ${on ? (fast ? 'fp-flash-fast' : 'fp-flash') : ''}`}
         style={{
           borderColor: INK,
           // A lit lamp gets a glare spot and a glow; an unlit one is a dull
@@ -123,7 +127,7 @@ function Led({ label, colour, on, fast }: { label: string; colour: string; on: b
           boxShadow: on ? `0 0 0 3px ${colour}66, 0 0 18px 2px ${colour}` : 'inset 0 3px 0 rgba(0,0,0,0.35)',
         }}
       />
-      <span className="text-[10px] tracking-[0.06em] font-[800]" style={{ color: on ? CREAM : '#B9A9A2' }}>
+      <span className="text-[10px] tracking-[0.06em] font-[800] max-sm:text-[8.5px] max-sm:tracking-normal" style={{ color: on ? CREAM : '#B9A9A2' }}>
         {label}
       </span>
     </div>
@@ -132,7 +136,7 @@ function Led({ label, colour, on, fast }: { label: string; colour: string; on: b
 
 function Screw({ className }: { className: string }) {
   return (
-    <span aria-hidden className={`absolute h-3.5 w-3.5 rounded-full border-[2.5px] ${className}`} style={{ borderColor: INK, background: '#F1B8A8' }}>
+    <span aria-hidden data-screw className={`absolute h-3.5 w-3.5 rounded-full border-[2.5px] max-sm:h-3 max-sm:w-3 max-sm:border-2 ${className}`} style={{ borderColor: INK, background: '#F1B8A8' }}>
       <span className="absolute left-1/2 top-1/2 h-[2px] w-2 -translate-x-1/2 -translate-y-1/2 rotate-45 rounded" style={{ background: INK }} />
     </span>
   );
@@ -169,28 +173,28 @@ export function FirePanelArt({
 
   return (
     <div
-      className="relative mx-auto w-full max-w-[400px] select-none"
+      className="relative mx-auto w-full max-w-[400px] select-none max-sm:max-w-[300px]"
       role="group"
       aria-label={`Fire panel. Health ${health} percent, ${status.toLowerCase()}.`}
     >
-      <div className={`relative z-10 -mb-5 flex justify-center ${fireActive ? '' : 'fp-float'}`}>
+      <div className={`relative z-10 -mb-5 flex justify-center max-sm:-mb-4 ${fireActive ? '' : 'fp-float'}`}>
         <Sounder ringing={fireActive} />
       </div>
 
       <div
-        className="relative rounded-[30px] border-[3px] px-5 pb-8 pt-6"
+        className="relative rounded-[30px] border-[3px] px-5 pb-8 pt-6 max-sm:rounded-[24px] max-sm:px-3.5 max-sm:pb-7 max-sm:pt-5"
         style={{ borderColor: INK, background: BODY, boxShadow: `7px 7px 0 ${INK}` }}
       >
         {/* A highlight down the left edge, for a bit of shape. */}
-        <span aria-hidden className="pointer-events-none absolute bottom-6 left-2.5 top-6 w-2 rounded-full" style={{ background: '#fff', opacity: 0.22 }} />
-        <Screw className="left-3 top-3" />
-        <Screw className="right-3 top-3" />
-        <Screw className="bottom-3 left-3" />
-        <Screw className="bottom-3 right-3" />
+        <span aria-hidden data-highlight className="pointer-events-none absolute bottom-6 left-2.5 top-6 w-2 rounded-full max-sm:left-1 max-sm:w-1.5" style={{ background: '#fff', opacity: 0.22 }} />
+        <Screw className="left-3 top-3 max-sm:left-2 max-sm:top-2" />
+        <Screw className="right-3 top-3 max-sm:right-2 max-sm:top-2" />
+        <Screw className="bottom-3 left-3 max-sm:bottom-2 max-sm:left-2" />
+        <Screw className="bottom-3 right-3 max-sm:bottom-2 max-sm:right-2" />
 
         <div className="flex justify-center">
           <span
-            className="rounded-full border-[3px] px-4 py-1 text-[13px] tracking-[0.16em] font-[800]"
+            className="rounded-full border-[3px] px-4 py-1 text-[13px] tracking-[0.16em] font-[800] max-sm:px-3 max-sm:py-0.5 max-sm:text-[11px] max-sm:tracking-[0.12em]"
             style={{ borderColor: INK, background: CREAM, color: INK }}
           >
             FIRE ALARM
@@ -199,14 +203,14 @@ export function FirePanelArt({
 
         {/* The screen. Its colour, and the face on it, follow the health. */}
         <div
-          className="mt-4 rounded-[20px] border-[3px] px-4 pb-3 pt-4 transition-colors duration-500"
+          className="mt-4 rounded-[20px] border-[3px] px-4 pb-3 pt-4 transition-colors duration-500 max-sm:mt-3 max-sm:rounded-2xl max-sm:px-3 max-sm:pb-2 max-sm:pt-2.5"
           style={{ borderColor: INK, background: tone.screen, boxShadow: 'inset 0 4px 0 rgba(0,0,0,0.08)' }}
         >
-          <div className="mx-auto max-w-[220px]">
+          <div className="mx-auto max-w-[220px] max-sm:max-w-[150px]">
             <Face band={band} />
           </div>
           <div
-            className="mt-1 flex items-center justify-between rounded-lg px-2.5 py-1 font-mono text-[12px] tracking-[0.08em] font-[700]"
+            className="mt-1 flex flex-wrap items-center justify-between gap-x-2 rounded-lg px-2.5 py-1 font-mono text-[12px] tracking-[0.08em] font-[700] max-sm:px-2 max-sm:text-[10px] max-sm:tracking-[0.04em]"
             style={{ background: 'rgba(255,255,255,0.45)', color: tone.ink }}
           >
             <span>HEALTH {health}%</span>
@@ -216,7 +220,7 @@ export function FirePanelArt({
 
         {/* The lamps sit on a dark strip, as on a real panel. */}
         <div
-          className="mt-4 grid grid-cols-4 gap-2 rounded-2xl border-[3px] px-2 pb-2 pt-3"
+          className="mt-4 grid grid-cols-4 gap-2 rounded-2xl border-[3px] px-2 pb-2 pt-3 max-sm:mt-3 max-sm:gap-1 max-sm:rounded-xl max-sm:px-1 max-sm:pb-1.5 max-sm:pt-2"
           style={{ borderColor: INK, background: '#2B1D19', boxShadow: 'inset 0 3px 0 rgba(0,0,0,0.4)' }}
         >
           <Led label="FIRE" colour="#FF4D3D" on={fireActive} fast />
@@ -226,7 +230,7 @@ export function FirePanelArt({
         </div>
 
         {/* The front buttons: press one to log that kind of change. */}
-        <div className="mt-5 grid grid-cols-2 gap-3">
+        <div className="mt-5 grid grid-cols-2 gap-3 max-sm:mt-3.5 max-sm:gap-2">
           {BUTTONS.map(({ type, label, hint, colour, icon: Icon }) => {
             const disabled = !canLog || (type === 'enable' && disabledCount === 0);
             return (
@@ -241,20 +245,20 @@ export function FirePanelArt({
                       ? 'Nothing is disabled'
                       : `Log a ${label.toLowerCase()}`
                 }
-                className="group flex items-center gap-2.5 rounded-2xl border-[3px] px-3 py-2.5 text-left transition-[transform,box-shadow] duration-100 enabled:hover:-translate-y-0.5 enabled:active:translate-y-[5px] enabled:active:shadow-none disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="group flex items-center gap-2.5 rounded-2xl border-[3px] px-3 py-2.5 text-left max-sm:gap-2 max-sm:rounded-xl max-sm:border-[2.5px] max-sm:px-2 max-sm:py-1.5 transition-[transform,box-shadow] duration-100 enabled:hover:-translate-y-0.5 enabled:active:translate-y-[5px] enabled:active:shadow-none disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white"
                 style={{ borderColor: INK, background: CREAM, boxShadow: `0 5px 0 ${INK}` }}
               >
                 <span
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[3px]"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[3px] max-sm:h-7 max-sm:w-7 max-sm:border-[2.5px]"
                   style={{ borderColor: INK, background: colour, color: INK }}
                 >
-                  <Icon className="h-4 w-4" strokeWidth={2.6} />
+                  <Icon className="h-4 w-4 max-sm:h-3.5 max-sm:w-3.5" strokeWidth={2.6} />
                 </span>
                 <span className="min-w-0 leading-tight">
-                  <span className="block text-[15px] font-[800]" style={{ color: INK }}>
+                  <span className="block text-[15px] font-[800] max-sm:text-[13px]" style={{ color: INK }}>
                     {label}
                   </span>
-                  <span className="block text-[11px] font-[600]" style={{ color: '#6F6A61' }}>
+                  <span className="block text-[11px] font-[600] max-sm:text-[10px]" style={{ color: '#6F6A61' }}>
                     {hint}
                   </span>
                 </span>
@@ -273,9 +277,9 @@ export function HealthBar({ health }: { health: number }) {
   const band = healthBand(health);
   const tone = BAND_COLOUR[band];
   return (
-    <div className="w-full max-w-[400px]">
+    <div className="w-full max-w-[400px] max-sm:max-w-[300px]">
       <div
-        className="relative h-8 overflow-hidden rounded-full border-[3px]"
+        className="relative h-8 overflow-hidden rounded-full border-[3px] max-sm:h-6"
         style={{ borderColor: INK, background: '#FFFDF8', boxShadow: `4px 4px 0 ${INK}` }}
         role="meter"
         aria-label="Fire panel health"

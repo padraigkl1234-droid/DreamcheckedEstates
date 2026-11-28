@@ -9,6 +9,9 @@
 // turns as health drops, and at critical the lens cracks and it stops panning.
 // The desk's lamps show a camera down, a camera issue and whether today's
 // check is done.
+//
+// Phones get a compact size (the max-sm: classes throughout), matching the
+// Fire Panel's. Desktop is unchanged.
 
 import React from 'react';
 import { ClipboardCheck, RotateCcw, VideoOff, Wrench } from 'lucide-react';
@@ -43,7 +46,7 @@ function Camera({ band, recording }: { band: HealthBand; recording: boolean }) {
   };
 
   return (
-    <svg viewBox="0 28 300 130" className="h-auto w-full max-w-[330px]" aria-hidden>
+    <svg viewBox="0 28 300 130" className="h-auto w-full max-w-[330px] max-sm:max-w-[240px]" aria-hidden>
       <defs>
         <clipPath id="cctv-lens">
           <circle cx={232} cy={90} r={30} />
@@ -111,14 +114,14 @@ function Lamp({ label, colour, on, flash }: { label: string; colour: string; on:
   return (
     <div className="flex flex-col items-center gap-1.5">
       <span
-        className={`block h-[24px] w-[24px] rounded-full border-[3px] ${on && flash ? 'fp-flash' : ''}`}
+        className={`block h-[24px] w-[24px] rounded-full border-[3px] max-sm:h-5 max-sm:w-5 max-sm:border-[2.5px] ${on && flash ? 'fp-flash' : ''}`}
         style={{
           borderColor: INK,
           background: on ? `radial-gradient(circle at 35% 32%, #fff 0 18%, ${colour} 20%)` : '#3F4654',
           boxShadow: on ? `0 0 0 3px ${colour}66, 0 0 16px 2px ${colour}` : 'inset 0 3px 0 rgba(0,0,0,0.35)',
         }}
       />
-      <span className="text-[10px] tracking-[0.06em] font-[800]" style={{ color: on ? CREAM : '#9AA4B5' }}>
+      <span className="text-[10px] tracking-[0.06em] font-[800] max-sm:text-[8.5px] max-sm:tracking-normal" style={{ color: on ? CREAM : '#9AA4B5' }}>
         {label}
       </span>
     </div>
@@ -162,41 +165,46 @@ export function CctvArt({
 
   return (
     <div
-      className="relative mx-auto flex w-full max-w-[400px] select-none flex-col items-center"
+      className="relative mx-auto flex w-full max-w-[400px] select-none flex-col items-center max-sm:max-w-[300px]"
       role="group"
       aria-label={`CCTV. Health ${health} percent, ${status.toLowerCase()}, ${checkLine.toLowerCase()}.`}
     >
       <Camera band={band} recording={health > 0} />
 
       <div
-        className="relative mt-1 w-full rounded-[28px] border-[3px] px-5 pb-6 pt-5"
+        className="relative mt-1 w-full rounded-[28px] border-[3px] px-5 pb-6 pt-5 max-sm:rounded-[22px] max-sm:px-3.5 max-sm:pb-4 max-sm:pt-4"
         style={{ borderColor: INK, background: DESK, boxShadow: `7px 7px 0 ${INK}` }}
       >
-        <span aria-hidden className="pointer-events-none absolute bottom-6 left-2.5 top-6 w-2 rounded-full" style={{ background: '#fff', opacity: 0.12 }} />
+        <span aria-hidden data-highlight className="pointer-events-none absolute bottom-6 left-2.5 top-6 w-2 rounded-full max-sm:left-1 max-sm:w-1.5" style={{ background: '#fff', opacity: 0.12 }} />
 
         <div className="flex justify-center">
-          <span className="rounded-full border-[3px] px-4 py-1 text-[13px] tracking-[0.16em] font-[800]" style={{ borderColor: INK, background: CREAM, color: INK }}>
+          <span className="rounded-full border-[3px] px-4 py-1 text-[13px] tracking-[0.16em] font-[800] max-sm:px-3 max-sm:py-0.5 max-sm:text-[11px] max-sm:tracking-[0.12em]" style={{ borderColor: INK, background: CREAM, color: INK }}>
             CCTV CONTROL
           </span>
         </div>
 
         {/* The monitor: health and what's wrong, in LCD type. */}
         <div
-          className="mt-4 rounded-[18px] border-[3px] px-4 py-3 font-mono transition-colors duration-500"
+          className="mt-4 rounded-[18px] border-[3px] px-4 py-3 font-mono transition-colors duration-500 max-sm:mt-3 max-sm:rounded-2xl max-sm:px-3 max-sm:py-2"
           style={{ borderColor: INK, background: tone.screen, color: tone.ink, boxShadow: 'inset 0 4px 0 rgba(0,0,0,0.08)' }}
         >
           <div className="flex items-baseline justify-between">
-            <span className="text-[12px] tracking-[0.08em] font-[700]">HEALTH</span>
-            <span className="text-[26px] leading-none tracking-tight font-[800]">{health}%</span>
+            <span className="text-[12px] tracking-[0.08em] font-[700] max-sm:text-[10px]">HEALTH</span>
+            <span className="text-[26px] leading-none tracking-tight font-[800] max-sm:text-[20px]">{health}%</span>
           </div>
-          <div className="mt-2 flex items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-[11.5px] tracking-[0.06em] font-[700]" style={{ background: 'rgba(255,255,255,0.45)' }}>
+          {/* Never truncated: if both halves don't fit, the second wraps
+              onto its own line rather than losing its last letters. */}
+          <div
+            className="mt-2 flex flex-wrap items-center justify-between gap-x-2 rounded-lg px-2.5 py-1 text-[11.5px] tracking-[0.06em] font-[700] max-sm:mt-1.5 max-sm:px-2 max-sm:text-[10px] max-sm:tracking-[0.02em]"
+            style={{ background: 'rgba(255,255,255,0.45)' }}
+          >
             <span className={downCount > 0 ? 'fp-flash' : ''}>{status}</span>
-            <span className="truncate">{checkLine}</span>
+            <span>{checkLine}</span>
           </div>
         </div>
 
         <div
-          className="mt-4 grid grid-cols-4 gap-2 rounded-2xl border-[3px] px-2 pb-2 pt-3"
+          className="mt-4 grid grid-cols-4 gap-2 rounded-2xl border-[3px] px-2 pb-2 pt-3 max-sm:mt-3 max-sm:gap-1 max-sm:rounded-xl max-sm:px-1 max-sm:pb-1.5 max-sm:pt-2"
           style={{ borderColor: INK, background: '#1F2633', boxShadow: 'inset 0 3px 0 rgba(0,0,0,0.4)' }}
         >
           <Lamp label="REC" colour="#FF3B30" on={health > 0} flash />
@@ -205,7 +213,7 @@ export function CctvArt({
           <Lamp label="CHECKED" colour="#4CCB7A" on={checkedToday} />
         </div>
 
-        <div className="mt-5 grid grid-cols-2 gap-3">
+        <div className="mt-5 grid grid-cols-2 gap-3 max-sm:mt-3.5 max-sm:gap-2">
           {BUTTONS.map(({ type, label, hint, colour, icon: Icon }) => {
             const disabled = !canLog || (type === 'restored' && openCount === 0);
             const shownHint = type === 'check' && checkedToday ? 'done today ✓' : hint;
@@ -221,17 +229,17 @@ export function CctvArt({
                       ? 'No cameras are down or have issues'
                       : `Log ${label.toLowerCase()}`
                 }
-                className="flex items-center gap-2.5 rounded-2xl border-[3px] px-3 py-2.5 text-left transition-[transform,box-shadow] duration-100 enabled:hover:-translate-y-0.5 enabled:active:translate-y-[5px] enabled:active:shadow-none disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white"
+                className="flex items-center gap-2.5 rounded-2xl border-[3px] px-3 py-2.5 text-left max-sm:gap-2 max-sm:rounded-xl max-sm:border-[2.5px] max-sm:px-2 max-sm:py-1.5 transition-[transform,box-shadow] duration-100 enabled:hover:-translate-y-0.5 enabled:active:translate-y-[5px] enabled:active:shadow-none disabled:cursor-not-allowed disabled:opacity-55 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-white"
                 style={{ borderColor: INK, background: CREAM, boxShadow: `0 5px 0 ${INK}` }}
               >
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[3px]" style={{ borderColor: INK, background: colour, color: INK }}>
-                  <Icon className="h-4 w-4" strokeWidth={2.6} />
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-[3px] max-sm:h-7 max-sm:w-7 max-sm:border-[2.5px]" style={{ borderColor: INK, background: colour, color: INK }}>
+                  <Icon className="h-4 w-4 max-sm:h-3.5 max-sm:w-3.5" strokeWidth={2.6} />
                 </span>
                 <span className="min-w-0 leading-tight">
-                  <span className="block text-[14px] font-[800]" style={{ color: INK }}>
+                  <span className="block text-[14px] font-[800] max-sm:text-[12.5px]" style={{ color: INK }}>
                     {label}
                   </span>
-                  <span className="block text-[11px] font-[600]" style={{ color: '#6F6A61' }}>
+                  <span className="block text-[11px] font-[600] max-sm:text-[10px]" style={{ color: '#6F6A61' }}>
                     {shownHint}
                   </span>
                 </span>

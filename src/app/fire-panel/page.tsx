@@ -478,7 +478,7 @@ export default function FirePanelPage() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[30px] font-semibold leading-tight text-ink max-md:text-[24px]">Fire panel</h1>
-          <p className="mt-1 max-w-2xl text-[15px] text-ink-dim">
+          <p className="mt-1 max-w-2xl text-[15px] text-ink-dim max-sm:text-[13px]">
             Log anything that changes on the panel. Each report goes in the log and moves the panel&apos;s health.
           </p>
         </div>
@@ -496,7 +496,7 @@ export default function FirePanelPage() {
 
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         {/* The panel */}
-        <section className="flex flex-col items-center gap-6 rounded-2xl bg-card px-6 pb-8 pt-6 max-md:px-4 xl:justify-center">
+        <section className="flex flex-col items-center gap-6 rounded-2xl bg-card px-6 pb-8 pt-6 max-md:px-4 max-sm:gap-4 max-sm:px-3 max-sm:pb-5 max-sm:pt-4 xl:justify-center">
           {!loaded && teamId ? (
             <div className="flex h-[480px] items-center justify-center">
               <Loader2 className="h-6 w-6 animate-spin text-ink-dim" />
@@ -514,7 +514,7 @@ export default function FirePanelPage() {
               <div className="flex w-full flex-col items-center gap-2">
                 <HealthBar health={state.health} />
                 <p className="text-sm text-ink-dim">
-                  <span className="text-[22px] font-semibold tabular-nums text-ink">{state.health}%</span>{' '}
+                  <span className="text-[22px] font-semibold tabular-nums text-ink max-sm:text-[18px]">{state.health}%</span>{' '}
                   <span className="ml-1 rounded-full px-2.5 py-1 text-xs font-semibold" style={{ background: BAND_COLOUR[band].screen, color: BAND_COLOUR[band].ink }}>
                     {BAND_LABEL[band]}
                   </span>
