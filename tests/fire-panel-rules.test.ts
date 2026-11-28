@@ -4,8 +4,9 @@
 //      someone else's name;
 //   3. reports are checked for shape (type, points, a zone on a
 //      disablement, a target on an enable, not dated in the future);
-//   4. the log is append-only, and a report can be taken back by whoever
-//      filed it for 15 minutes, by a commander at any time, by no one else.
+//   4. a report can be edited by whoever filed it or a commander, every edit
+//      is added to its history and that history can't be rewritten; it can
+//      be taken back by whoever filed it for 15 minutes, a commander any time.
 //
 // Run with `npm test` (starts the Firestore emulator for the run).
 
@@ -136,10 +137,50 @@ describe('fire panel: report shape', () => {
   });
 });
 
-describe('fire panel: append-only, with a short undo', () => {
-  it('nobody can edit a report, commander included', async () => {
-    await assertFails(updateDoc(doc(as('controller'), 'firePanelEvents', 'fresh'), { note: 'changed' }));
-    await assertFails(updateDoc(doc(as('commander'), 'firePanelEvents', 'old'), { points: 0 }));
+describe('fire panel: edits keep their history, and a short undo', () => {
+  const edit = (uid: string, n = 1) => Array.from({ length: n }, (_, i) => ({ at: Date.now() + i, by: uid, byName: uid, changes: ['Notes: (none) → "x"'] }));
+
+  it('the filer can edit their report, any time, with an entry in its history', async () => {
+    await assertSucceeds(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { note: 'corrected', edits: edit('controller') }));
+  });
+
+  it('a commander can edit anyone\'s', async () => {
+    await assertSucceeds(updateDoc(doc(as('commander'), 'firePanelEvents', 'old'), { zone: 'Elsewhere', edits: edit('commander') }));
+  });
+
+  it('nobody else can, nor another team, nor a viewer', async () => {
+    await assertFails(updateDoc(doc(as('controller2'), 'firePanelEvents', 'old'), { note: 'x', edits: edit('controller2') }));
+    await assertFails(updateDoc(doc(as('outsiderCommander'), 'firePanelEvents', 'old'), { note: 'x', edits: edit('outsiderCommander') }));
+    await assertFails(updateDoc(doc(as('viewer'), 'firePanelEvents', 'old'), { note: 'x', edits: edit('viewer') }));
+  });
+
+  it('an edit must record itself, signed by the editor', async () => {
+    await assertFails(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { note: 'no history' }));
+    await assertFails(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { note: 'x', edits: edit('commander') }));
+    await assertFails(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { note: 'x', edits: edit('controller', 2) }));
+  });
+
+  it('earlier history can never be rewritten or dropped', async () => {
+    const first = edit('controller');
+    await assertSucceeds(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { note: 'one', edits: first }));
+    const forged = [{ ...first[0], changes: ['nothing to see'] }, ...edit('controller')];
+    await assertFails(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { note: 'two', edits: forged }));
+    await assertSucceeds(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { note: 'two', edits: [...first, ...edit('controller')] }));
+  });
+
+  it('the type can change only within its family', async () => {
+    await assertSucceeds(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { type: 'fire', edits: edit('controller') }));
+    await assertFails(updateDoc(doc(as('controller'), 'firePanelEvents', 'fresh'), { type: 'disablement', edits: edit('controller') }));
+  });
+
+  it('who filed it, when, and for which team can never change', async () => {
+    await assertFails(updateDoc(doc(as('commander'), 'firePanelEvents', 'old'), { createdBy: 'commander', edits: edit('commander') }));
+    await assertFails(updateDoc(doc(as('commander'), 'firePanelEvents', 'old'), { createdAt: 1, edits: edit('commander') }));
+    await assertFails(updateDoc(doc(as('commander'), 'firePanelEvents', 'old'), { teamId: 'otherSite', edits: edit('commander') }));
+  });
+
+  it('an edit cannot date it in the future', async () => {
+    await assertFails(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { at: Date.now() + 10 * MIN, edits: edit('controller') }));
   });
 
   it('the filer can take it back within 15 minutes', async () => {

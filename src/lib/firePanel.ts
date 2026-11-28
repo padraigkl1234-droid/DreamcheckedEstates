@@ -24,6 +24,8 @@
 // never drift out of step with the log, and the 24-hour recovery happens on
 // its own without anyone having to press anything.
 
+import type { EditRecord } from '@/lib/healthEdits';
+
 export type FireEventType = 'fire' | 'fault' | 'disablement' | 'enable';
 export type FireHitType = Exclude<FireEventType, 'enable'>;
 
@@ -47,6 +49,8 @@ export interface FirePanelEvent {
   createdAt: number;
   createdBy: string;
   createdByName: string;
+  /** Every change made after it was filed, oldest first. */
+  edits?: EditRecord[];
 }
 
 /** How much each event takes off. */
@@ -210,6 +214,8 @@ export function filterLog(log: LogEntry[], range: LogRange, type: LogTypeFilter,
 
 /** One flat row per log line, the shape both exports use. */
 export interface LogRow {
+  /** The report's edit history, if it has one. */
+  edits?: EditRecord[];
   at: number;
   kind: string;
   zone: string;
@@ -245,6 +251,7 @@ export function logRows(entries: LogEntry[]): LogRow[] {
       notes: e.note ?? '',
       by: e.createdByName,
       loggedAt: e.createdAt,
+      ...(e.edits?.length ? { edits: e.edits } : {}),
       before: l.before,
       after: l.after,
     };

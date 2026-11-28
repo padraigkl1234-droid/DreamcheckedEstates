@@ -26,6 +26,7 @@ import {
   Power,
   ShieldCheck,
   Timer,
+  Pencil,
   Trash2,
   Wrench,
   X,
@@ -35,7 +36,8 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/components/AuthProvider';
 import { useProfile } from '@/components/ProfileProvider';
 import { FirePanelArt, HealthBar } from '@/components/FirePanelArt';
-import { Delta, Sparkline, ago, healthInputClass, stamp, toLocalInput } from '@/components/healthLog';
+import { Delta, EditHistory, Sparkline, ago, healthInputClass, stamp, toLocalInput } from '@/components/healthLog';
+import { canEditEvent, describeChanges, type EditRecord } from '@/lib/healthEdits';
 import { featureEnabled, profileName } from '@/lib/teams';
 import {
   DropdownMenu,
@@ -97,9 +99,20 @@ const FORM_TYPES: { type: FireEventType; blurb: string }[] = [
   { type: 'enable', blurb: 'Gives back what that disablement took' },
 ];
 
+/** What a report's type may be changed to when it's edited: fires and faults
+ *  swap freely, but a disablement or an enable is linked to the other, so
+ *  those stay what they are. */
+const EDITABLE_TYPES: Record<FireEventType, FireEventType[]> = {
+  fire: ['fire', 'fault'],
+  fault: ['fire', 'fault'],
+  disablement: ['disablement'],
+  enable: ['enable'],
+};
+
 function ReportForm({
   initialType,
   initialEnables,
+  editing,
   events,
   now,
   onClose,
@@ -107,15 +120,17 @@ function ReportForm({
 }: {
   initialType: FireEventType;
   initialEnables?: string;
+  /** Set when editing an existing report rather than logging a new one. */
+  editing?: FirePanelEvent;
   events: FirePanelEvent[];
   now: number;
   onClose: () => void;
   onSave: (draft: { type: FireEventType; at: number; zone: string; note: string; enables?: FirePanelEvent }) => Promise<void>;
 }) {
-  const [type, setType] = useState<FireEventType>(initialType);
-  const [zone, setZone] = useState('');
-  const [note, setNote] = useState('');
-  const [when, setWhen] = useState(() => toLocalInput(now));
+  const [type, setType] = useState<FireEventType>(editing?.type ?? initialType);
+  const [zone, setZone] = useState(editing?.zone ?? '');
+  const [note, setNote] = useState(editing?.note ?? '');
+  const [when, setWhen] = useState(() => toLocalInput(editing?.at ?? now));
   const [enables, setEnables] = useState<string>(initialEnables ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -123,20 +138,36 @@ function ReportForm({
   const state = panelStateAt(events, now);
   const open = state.openDisablements;
   const zones = useMemo(() => knownZones(events), [events]);
-  const target = open.find((d) => d.id === enables);
+  // Editing an enable: its disablement is closed (by this very enable), so
+  // look it up in the whole log rather than among the open ones.
+  const target = editing ? events.find((d) => d.id === editing.enables) : open.find((d) => d.id === enables);
+  const allowedTypes = editing ? EDITABLE_TYPES[editing.type] : null;
 
   // Default the enable picker to the only thing that can be enabled.
   useEffect(() => {
-    if (type === 'enable' && !enables && open.length === 1) setEnables(open[0].id);
-  }, [type, enables, open]);
+    if (!editing && type === 'enable' && !enables && open.length === 1) setEnables(open[0].id);
+  }, [editing, type, enables, open]);
 
-  const at = new Date(when).getTime();
-  const whenValid = Number.isFinite(at) && at <= now + 60_000 && at >= now - MAX_BACKDATE_MS;
+  // The time box only holds minutes. If an edit leaves it alone, keep the
+  // original time to the second rather than quietly rounding it.
+  const at = editing && when === toLocalInput(editing.at) ? editing.at : new Date(when).getTime();
+  const whenValid = Number.isFinite(at) && at <= now + 60_000 && (!!editing || at >= now - MAX_BACKDATE_MS);
+  const changed =
+    !editing ||
+    type !== editing.type ||
+    at !== editing.at ||
+    zone.trim() !== (editing.zone ?? '').trim() ||
+    note.trim() !== (editing.note ?? '').trim();
 
   // What logging this would do to health now.
   const preview = useMemo(() => {
     if (!whenValid) return null;
     if (type === 'enable' && !target) return null;
+    if (editing) {
+      // The log as it would be with this report changed, read at now.
+      const edited: FirePanelEvent = { ...editing, type, at, zone: zone.trim() || undefined, points: pointsFor({ type }) };
+      return { before: state.health, after: panelStateAt([...events.filter((e) => e.id !== editing.id), edited], now).health };
+    }
     const draft: FirePanelEvent = {
       id: '__draft__',
       teamId: '',
@@ -149,13 +180,19 @@ function ReportForm({
       createdByName: '',
     };
     return { before: state.health, after: panelStateAt([...events, draft], Math.max(now, at)).health };
-  }, [type, at, whenValid, target, events, now, state.health]);
+  }, [type, at, zone, whenValid, target, editing, events, now, state.health]);
 
   const lateIncident = (type === 'fire' || type === 'fault') && whenValid && now - at >= CLEAR_MS;
 
   const submit = async () => {
     setError(null);
-    if (!whenValid) return setError("That time doesn't work: it can't be in the future or more than 7 days ago.");
+    if (!whenValid) {
+      return setError(editing ? "That time doesn't work: it can't be in the future." : "That time doesn't work: it can't be in the future or more than 7 days ago.");
+    }
+    if (editing?.type === 'disablement') {
+      const enabledBy = events.find((e) => e.type === 'enable' && e.enables === editing.id);
+      if (enabledBy && at > enabledBy.at) return setError(`It was enabled at ${stamp(enabledBy.at)}, so it can't have been disabled after that.`);
+    }
     if (type === 'disablement' && !zone.trim()) return setError('Which zone or device was disabled?');
     if (type === 'enable' && !target) return setError('Pick which disablement has been enabled.');
     if (type === 'enable' && target && at < target.at) return setError("It can't be enabled before it was disabled.");
@@ -163,7 +200,7 @@ function ReportForm({
     try {
       await onSave({ type, at, zone: zone.trim(), note: note.trim(), enables: target });
     } catch (e) {
-      console.error('Could not log fire panel change:', e);
+      console.error(editing ? 'Could not save the edit:' : 'Could not log fire panel change:', e);
       setError('That did not save. Check your connection and that the Firestore rules have been published.');
       setSaving(false);
     }
@@ -174,14 +211,16 @@ function ReportForm({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Log a fire panel change"
+        aria-label={editing ? 'Edit a fire panel report' : 'Log a fire panel change'}
         className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-card p-6 max-md:p-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-[19px] font-semibold text-ink">Log a panel change</h2>
-            <p className="mt-0.5 text-sm text-ink-dim">What happened on the fire panel?</p>
+            <h2 className="text-[19px] font-semibold text-ink">{editing ? 'Edit report' : 'Log a panel change'}</h2>
+            <p className="mt-0.5 text-sm text-ink-dim">
+              {editing ? 'Your changes are kept in the report\'s history.' : 'What happened on the fire panel?'}
+            </p>
           </div>
           <button onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-ink-dim hover:bg-ink/[0.05] hover:text-ink">
             <X className="h-5 w-5" />
@@ -192,7 +231,8 @@ function ReportForm({
           {FORM_TYPES.map(({ type: t, blurb }) => {
             const Icon = TYPE_ICON[t];
             const on = type === t;
-            const unavailable = t === 'enable' && open.length === 0;
+            const locked = !!allowedTypes && !allowedTypes.includes(t);
+            const unavailable = locked || (!editing && t === 'enable' && open.length === 0);
             return (
               <button
                 key={t}
@@ -208,7 +248,7 @@ function ReportForm({
                 </span>
                 <span className="min-w-0">
                   <span className="block text-[15px] font-semibold text-ink">{EVENT_LABEL[t]}</span>
-                  <span className="block text-xs leading-snug text-ink-dim">{unavailable ? 'Nothing is disabled' : blurb}</span>
+                  <span className="block text-xs leading-snug text-ink-dim">{locked ? "Can't change to this" : unavailable ? 'Nothing is disabled' : blurb}</span>
                 </span>
               </button>
             );
@@ -216,7 +256,13 @@ function ReportForm({
         </div>
 
         <div className="mt-4 space-y-3">
-          {type === 'enable' ? (
+          {type === 'enable' && editing ? (
+            <div className="rounded-xl border border-line px-3 py-2.5">
+              <p className="text-xs text-ink-dim">Enables</p>
+              <p className="text-[15px] font-medium text-ink">{target?.zone || editing.zone || 'Unnamed zone'}</p>
+              {target && <p className="text-xs text-ink-dim">Disabled {stamp(target.at)} by {target.createdByName}</p>}
+            </div>
+          ) : type === 'enable' ? (
             <div>
               <p className="mb-1.5 text-sm font-medium text-ink">Which has been re-enabled?</p>
               <div className="space-y-1.5">
@@ -289,15 +335,19 @@ function ReportForm({
               type="datetime-local"
               value={when}
               max={toLocalInput(now)}
-              min={toLocalInput(now - MAX_BACKDATE_MS)}
+              min={editing ? undefined : toLocalInput(now - MAX_BACKDATE_MS)}
               onChange={(e) => setWhen(e.target.value)}
               className={healthInputClass}
             />
-            <span className="mt-1 block text-xs text-ink-dim">Change this only if you&apos;re logging it late. The 24-hour clock runs from this time.</span>
+            <span className="mt-1 block text-xs text-ink-dim">
+              {editing ? 'When it actually happened.' : "Change this only if you're logging it late."} The 24-hour clock runs from this time.
+            </span>
           </label>
         </div>
 
-        {preview && (
+        {editing && !changed && <p className="mt-4 text-sm text-ink-dim">Nothing changed yet.</p>}
+
+        {preview && changed && (
           <div className="mt-4 rounded-xl bg-invictus-base px-4 py-3 text-sm text-ink-muted">
             {preview.before === preview.after ? (
               lateIncident ? (
@@ -322,11 +372,11 @@ function ReportForm({
           </button>
           <button
             onClick={submit}
-            disabled={saving}
+            disabled={saving || !changed}
             className="flex items-center gap-2 rounded-[10px] bg-ink px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            Log {EVENT_LABEL[type].toLowerCase()}
+            {editing ? 'Save changes' : `Log ${EVENT_LABEL[type].toLowerCase()}`}
           </button>
         </div>
       </div>
@@ -379,7 +429,7 @@ export default function FirePanelPage() {
   const history = useMemo(() => healthHistory(events, now, 7), [events, now]);
   const band = healthBand(state.health);
 
-  const [form, setForm] = useState<{ type: FireEventType; enables?: string } | null>(null);
+  const [form, setForm] = useState<{ type: FireEventType; enables?: string; editing?: FirePanelEvent } | null>(null);
   const [filter, setFilter] = useState<LogTypeFilter>('all');
   const [range, setRange] = useState<LogRange>('all');
   const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
@@ -406,6 +456,41 @@ export default function FirePanelPage() {
       createdByName: profileName(profile) !== 'Unknown' ? profileName(profile) : user.displayName || user.email || 'Unknown',
     };
     await setDoc(doc(db, 'firePanelEvents', id), event);
+    setForm(null);
+  };
+
+  // An edit rewrites the report in place but appends what changed to its
+  // history, so the log keeps a true record of what was first filed.
+  const saveEdit = async (original: FirePanelEvent, draft: { type: FireEventType; at: number; zone: string; note: string }) => {
+    if (!user) throw new Error('Not signed in');
+    const changes = describeChanges([
+      { label: 'Type', before: EVENT_LABEL[original.type], after: EVENT_LABEL[draft.type] },
+      ...(original.type === 'enable' ? [] : [{ label: 'Zone', before: original.zone, after: draft.zone }]),
+      { label: 'Time', before: stamp(original.at), after: stamp(draft.at) },
+      { label: 'Notes', before: original.note, after: draft.note, quoted: true },
+    ]);
+    if (!changes.length) {
+      setForm(null);
+      return;
+    }
+    const edit: EditRecord = {
+      at: Date.now(),
+      by: user.uid,
+      byName: profileName(profile) !== 'Unknown' ? profileName(profile) : user.displayName || user.email || 'Unknown',
+      changes,
+    };
+    const { zone: _z, note: _n, ...rest } = original;
+    const updated: FirePanelEvent = {
+      ...rest,
+      type: draft.type,
+      at: draft.at,
+      points: pointsFor({ type: draft.type }),
+      // An enable keeps the zone it copied from its disablement.
+      ...(original.type === 'enable' ? (original.zone ? { zone: original.zone } : {}) : draft.zone ? { zone: draft.zone } : {}),
+      ...(draft.note ? { note: draft.note } : {}),
+      edits: [...(original.edits ?? []), edit],
+    };
+    await setDoc(doc(db, 'firePanelEvents', original.id), updated);
     setForm(null);
   };
 
@@ -727,6 +812,7 @@ export default function FirePanelPage() {
               const e = l.event;
               const Icon = TYPE_ICON[e.type];
               const deletable = canDeleteEvent(e, user?.uid, isCommander, now);
+              const editable = canEditEvent(e, user?.uid, isCommander, canLog);
               return (
                 <div key={e.id} className={row}>
                   <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${TYPE_TINT[e.type]}`}>
@@ -739,6 +825,7 @@ export default function FirePanelPage() {
                       {e.createdAt - e.at > 10 * 60_000 && <> · logged {stamp(e.createdAt)}</>}
                     </p>
                     {e.note && <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">{e.note}</p>}
+                    <EditHistory edits={e.edits} />
                     <div className="mt-1.5 sm:hidden">
                       <Delta before={l.before} after={l.after} />
                     </div>
@@ -746,6 +833,16 @@ export default function FirePanelPage() {
                   <div className="max-sm:hidden">
                     <Delta before={l.before} after={l.after} />
                   </div>
+                  {editable && (
+                    <button
+                      onClick={() => setForm({ type: e.type, editing: e })}
+                      title="Edit this report"
+                      aria-label={`Edit ${eventTitle(e)}`}
+                      className="shrink-0 rounded-lg p-1.5 text-ink-placeholder transition-colors hover:bg-ink/[0.05] hover:text-ink"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  )}
                   {deletable && (
                     <button
                       onClick={() => remove(e)}
@@ -777,10 +874,11 @@ export default function FirePanelPage() {
         <ReportForm
           initialType={form.type}
           initialEnables={form.enables}
+          editing={form.editing}
           events={events}
           now={Date.now()}
           onClose={() => setForm(null)}
-          onSave={save}
+          onSave={(draft) => (form.editing ? saveEdit(form.editing, draft) : save(draft))}
         />
       )}
     </div>

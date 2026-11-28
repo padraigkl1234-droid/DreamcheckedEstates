@@ -226,10 +226,10 @@ service cloud.firestore {
     // panel's "health" is worked out on the client. Everyone on the team
     // reads it; anyone but a viewer can log to it.
     //
-    // It's a safety record, so it is append-only: nothing can be edited, a
-    // mistaken report is taken back by deleting it, and only a commander can
-    // do that after the first 15 minutes. The logger can take back their own
-    // report inside that window, in case of a slip.
+    // It's a safety record, so nothing changes silently: a report can be
+    // edited by whoever filed it or a commander, but every edit is appended
+    // to the report's own history, which can only grow. Deleting is for the
+    // filer within 15 minutes, a commander any time.
     match /firePanelEvents/{id} {
       allow read: if isMasterAdmin() || inMyTeam(resource.data.teamId);
       allow create: if isMasterAdmin() || (
@@ -245,7 +245,27 @@ service cloud.firestore {
         (request.resource.data.type != 'disablement' || request.resource.data.zone is string) &&
         (request.resource.data.type != 'enable' || request.resource.data.enables is string)
       );
-      allow update: if false;
+      // An edit, by whoever filed it (not a viewer) or a commander. Only the
+      // report's own details may change, its type only within its family,
+      // and it must add exactly one entry to its edit history, signed by the
+      // editor, keeping every earlier entry as it was.
+      allow update: if (
+        isMasterAdmin() || isCommanderOf(resource.data.teamId) ||
+        (inMyTeam(resource.data.teamId) && resource.data.createdBy == request.auth.uid && myRank() != 'viewer')
+      ) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['type', 'zone', 'note', 'at', 'points', 'edits']) &&
+        (resource.data.type in ['fire', 'fault']
+          ? request.resource.data.type in ['fire', 'fault']
+          : request.resource.data.type == resource.data.type) &&
+        request.resource.data.points is number &&
+        request.resource.data.points >= 0 && request.resource.data.points <= 100 &&
+        request.resource.data.at is number &&
+        request.resource.data.at <= request.time.toMillis() + 60000 &&
+        (request.resource.data.type != 'disablement' || request.resource.data.zone is string) &&
+        request.resource.data.edits is list &&
+        request.resource.data.edits.size() == resource.data.get('edits', []).size() + 1 &&
+        request.resource.data.edits.hasAll(resource.data.get('edits', [])) &&
+        request.resource.data.edits[request.resource.data.edits.size() - 1].by == request.auth.uid;
       allow delete: if isMasterAdmin() || isCommanderOf(resource.data.teamId) || (
         inMyTeam(resource.data.teamId) &&
         resource.data.createdBy == request.auth.uid &&
@@ -256,7 +276,7 @@ service cloud.firestore {
     // CCTV (/cctv) — the same shape as the Fire Panel log: cameras down, camera
     // issues, restores and the daily check, from which CCTV "health" is
     // worked out on the client. Team-readable; anyone but a viewer can log;
-    // append-only, with the same 15-minute take-back for whoever filed it.
+    // edits and deletes work as on the Fire Panel.
     match /cctvEvents/{id} {
       allow read: if isMasterAdmin() || inMyTeam(resource.data.teamId);
       allow create: if isMasterAdmin() || (
@@ -271,7 +291,27 @@ service cloud.firestore {
         (!(request.resource.data.type in ['down', 'issue', 'restored']) || request.resource.data.camera is string) &&
         (request.resource.data.type != 'restored' || (request.resource.data.restores is list && request.resource.data.restores.size() > 0))
       );
-      allow update: if false;
+      // An edit, by whoever filed it (not a viewer) or a commander. Only the
+      // report's own details may change, its type only within its family,
+      // and it must add exactly one entry to its edit history, signed by the
+      // editor, keeping every earlier entry as it was.
+      allow update: if (
+        isMasterAdmin() || isCommanderOf(resource.data.teamId) ||
+        (inMyTeam(resource.data.teamId) && resource.data.createdBy == request.auth.uid && myRank() != 'viewer')
+      ) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['type', 'camera', 'note', 'at', 'points', 'edits']) &&
+        (resource.data.type in ['down', 'issue']
+          ? request.resource.data.type in ['down', 'issue']
+          : request.resource.data.type == resource.data.type) &&
+        request.resource.data.points is number &&
+        request.resource.data.points >= 0 && request.resource.data.points <= 100 &&
+        request.resource.data.at is number &&
+        request.resource.data.at <= request.time.toMillis() + 60000 &&
+        (!(request.resource.data.type in ['down', 'issue', 'restored']) || request.resource.data.camera is string) &&
+        request.resource.data.edits is list &&
+        request.resource.data.edits.size() == resource.data.get('edits', []).size() + 1 &&
+        request.resource.data.edits.hasAll(resource.data.get('edits', [])) &&
+        request.resource.data.edits[request.resource.data.edits.size() - 1].by == request.auth.uid;
       allow delete: if isMasterAdmin() || isCommanderOf(resource.data.teamId) || (
         inMyTeam(resource.data.teamId) &&
         resource.data.createdBy == request.auth.uid &&

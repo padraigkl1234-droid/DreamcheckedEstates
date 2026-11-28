@@ -21,6 +21,7 @@ import {
   Plus,
   RotateCcw,
   ShieldCheck,
+  Pencil,
   Trash2,
   VideoOff,
   Wrench,
@@ -32,7 +33,8 @@ import { useAuth } from '@/components/AuthProvider';
 import { useProfile } from '@/components/ProfileProvider';
 import { CctvArt } from '@/components/CctvArt';
 import { HealthBar } from '@/components/FirePanelArt';
-import { Delta, Sparkline, ago, healthInputClass, stamp, toLocalInput } from '@/components/healthLog';
+import { Delta, EditHistory, Sparkline, ago, healthInputClass, stamp, toLocalInput } from '@/components/healthLog';
+import { canEditEvent, describeChanges, type EditRecord } from '@/lib/healthEdits';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -100,9 +102,20 @@ const FORM_TYPES: { type: CctvEventType; blurb: string }[] = [
   { type: 'check', blurb: `Gives back any missed days (−${CCTV_HIT.missedCheck}% each)` },
 ];
 
+/** What a report's type may be changed to when it's edited: a camera down
+ *  and an issue swap freely; a restore is tied to what it restored, and a
+ *  check is a check. */
+const EDITABLE_TYPES: Record<CctvEventType, CctvEventType[]> = {
+  down: ['down', 'issue'],
+  issue: ['down', 'issue'],
+  restored: ['restored'],
+  check: ['check'],
+};
+
 function ReportForm({
   initialType,
   initialCamera,
+  editing,
   events,
   now,
   onClose,
@@ -110,32 +123,49 @@ function ReportForm({
 }: {
   initialType: CctvEventType;
   initialCamera?: string;
+  /** Set when editing an existing report rather than logging a new one. */
+  editing?: CctvEvent;
   events: CctvEvent[];
   now: number;
   onClose: () => void;
   onSave: (draft: { type: CctvEventType; at: number; camera: string; note: string; restores?: CameraFaults }) => Promise<void>;
 }) {
-  const [type, setType] = useState<CctvEventType>(initialType);
-  const [camera, setCamera] = useState('');
-  const [note, setNote] = useState('');
-  const [when, setWhen] = useState(() => toLocalInput(now));
+  const [type, setType] = useState<CctvEventType>(editing?.type ?? initialType);
+  const [camera, setCamera] = useState(editing?.camera ?? '');
+  const [note, setNote] = useState(editing?.note ?? '');
+  const [when, setWhen] = useState(() => toLocalInput(editing?.at ?? now));
   const [restoreKey, setRestoreKey] = useState<string>(initialCamera ?? '');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const state = cctvStateAt(events, now);
   const cameras = useMemo(() => knownCameras(events), [events]);
-  const target = state.cameras.find((c) => c.key === restoreKey);
+  const target = editing ? undefined : state.cameras.find((c) => c.key === restoreKey);
+  // Editing a restore: what it closed is no longer open, so find it in the log.
+  const restoredItems = editing?.type === 'restored' ? events.filter((e) => editing.restores?.includes(e.id)) : [];
+  const allowedTypes = editing ? EDITABLE_TYPES[editing.type] : null;
 
   useEffect(() => {
-    if (type === 'restored' && !restoreKey && state.cameras.length === 1) setRestoreKey(state.cameras[0].key);
-  }, [type, restoreKey, state.cameras]);
+    if (!editing && type === 'restored' && !restoreKey && state.cameras.length === 1) setRestoreKey(state.cameras[0].key);
+  }, [editing, type, restoreKey, state.cameras]);
 
-  const at = new Date(when).getTime();
-  const whenValid = Number.isFinite(at) && at <= now + 60_000 && at >= now - MAX_BACKDATE_MS;
+  // The time box only holds minutes. If an edit leaves it alone, keep the
+  // original time to the second rather than quietly rounding it.
+  const at = editing && when === toLocalInput(editing.at) ? editing.at : new Date(when).getTime();
+  const whenValid = Number.isFinite(at) && at <= now + 60_000 && (!!editing || at >= now - MAX_BACKDATE_MS);
+  const changed =
+    !editing ||
+    type !== editing.type ||
+    at !== editing.at ||
+    camera.trim() !== (editing.camera ?? '').trim() ||
+    note.trim() !== (editing.note ?? '').trim();
 
   const preview = useMemo(() => {
     if (!whenValid) return null;
+    if (editing) {
+      const edited: CctvEvent = { ...editing, type, at, camera: camera.trim() || editing.camera };
+      return { before: state.health, after: cctvStateAt([...events.filter((e) => e.id !== editing.id), edited], now).health };
+    }
     if (type === 'restored' && !target) return null;
     const draft: CctvEvent = {
       id: '__draft__',
@@ -149,13 +179,22 @@ function ReportForm({
       createdByName: '',
     };
     return { before: state.health, after: cctvStateAt([...events, draft], Math.max(now, at)).health };
-  }, [type, at, whenValid, target, events, now, state.health]);
+  }, [type, at, camera, whenValid, target, editing, events, now, state.health]);
 
   const submit = async () => {
     setError(null);
-    if (!whenValid) return setError("That time doesn't work: it can't be in the future or more than 7 days ago.");
+    if (!whenValid) {
+      return setError(editing ? "That time doesn't work: it can't be in the future." : "That time doesn't work: it can't be in the future or more than 7 days ago.");
+    }
     if ((type === 'down' || type === 'issue') && !camera.trim()) return setError('Which camera?');
-    if (type === 'restored' && !target) return setError('Pick which camera has been restored.');
+    if (editing?.type === 'restored' && restoredItems.length && at < Math.max(...restoredItems.map((i) => i.at))) {
+      return setError("It can't be restored before the problem was logged.");
+    }
+    if (editing && (editing.type === 'down' || editing.type === 'issue')) {
+      const restoredBy = events.find((e) => e.type === 'restored' && e.restores?.includes(editing.id));
+      if (restoredBy && at > restoredBy.at) return setError(`It was restored at ${stamp(restoredBy.at)}, so it can't have happened after that.`);
+    }
+    if (!editing && type === 'restored' && !target) return setError('Pick which camera has been restored.');
     if (type === 'restored' && target && at < Math.max(...target.items.map((i) => i.at))) {
       return setError("It can't be restored before the problem was logged.");
     }
@@ -163,7 +202,7 @@ function ReportForm({
     try {
       await onSave({ type, at, camera: camera.trim(), note: note.trim(), restores: target });
     } catch (e) {
-      console.error('Could not log CCTV change:', e);
+      console.error(editing ? 'Could not save the edit:' : 'Could not log CCTV change:', e);
       setError('That did not save. Check your connection and that the Firestore rules have been published.');
       setSaving(false);
     }
@@ -174,14 +213,14 @@ function ReportForm({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Log a CCTV change"
+        aria-label={editing ? 'Edit a CCTV report' : 'Log a CCTV change'}
         className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-card p-6 max-md:p-4"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-[19px] font-semibold text-ink">Log a CCTV change</h2>
-            <p className="mt-0.5 text-sm text-ink-dim">What happened with the cameras?</p>
+            <h2 className="text-[19px] font-semibold text-ink">{editing ? 'Edit report' : 'Log a CCTV change'}</h2>
+            <p className="mt-0.5 text-sm text-ink-dim">{editing ? "Your changes are kept in the report's history." : 'What happened with the cameras?'}</p>
           </div>
           <button onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-ink-dim hover:bg-ink/[0.05] hover:text-ink">
             <X className="h-5 w-5" />
@@ -192,7 +231,8 @@ function ReportForm({
           {FORM_TYPES.map(({ type: t, blurb }) => {
             const Icon = TYPE_ICON[t];
             const on = type === t;
-            const unavailable = t === 'restored' && state.cameras.length === 0;
+            const locked = !!allowedTypes && !allowedTypes.includes(t);
+            const unavailable = locked || (!editing && t === 'restored' && state.cameras.length === 0);
             return (
               <button
                 key={t}
@@ -208,7 +248,7 @@ function ReportForm({
                 </span>
                 <span className="min-w-0">
                   <span className="block text-[15px] font-semibold text-ink">{CCTV_LABEL[t]}</span>
-                  <span className="block text-xs leading-snug text-ink-dim">{unavailable ? 'Nothing to restore' : blurb}</span>
+                  <span className="block text-xs leading-snug text-ink-dim">{locked ? "Can't change to this" : unavailable ? 'Nothing to restore' : blurb}</span>
                 </span>
               </button>
             );
@@ -216,7 +256,17 @@ function ReportForm({
         </div>
 
         <div className="mt-4 space-y-3">
-          {type === 'restored' ? (
+          {type === 'restored' && editing ? (
+            <div className="rounded-xl border border-line px-3 py-2.5">
+              <p className="text-xs text-ink-dim">Restored</p>
+              <p className="text-[15px] font-medium text-ink">{editing.camera || 'Unnamed camera'}</p>
+              {restoredItems.length > 0 && (
+                <p className="text-xs text-ink-dim">
+                  Cleared {restoredItems.length} report{restoredItems.length === 1 ? '' : 's'} logged from {stamp(Math.min(...restoredItems.map((i) => i.at)))}
+                </p>
+              )}
+            </div>
+          ) : type === 'restored' ? (
             <div>
               <p className="mb-1.5 text-sm font-medium text-ink">Which camera is back?</p>
               <div className="space-y-1.5">
@@ -286,17 +336,20 @@ function ReportForm({
               type="datetime-local"
               value={when}
               max={toLocalInput(now)}
-              min={toLocalInput(now - MAX_BACKDATE_MS)}
+              min={editing ? undefined : toLocalInput(now - MAX_BACKDATE_MS)}
               onChange={(e) => setWhen(e.target.value)}
               className={healthInputClass}
             />
             <span className="mt-1 block text-xs text-ink-dim">
-              {type === 'check' ? 'A check counts for the day of this time. ' : ''}Change this only if you&apos;re logging it late.
+              {type === 'check' ? 'A check counts for the day of this time. ' : ''}
+              {editing ? 'When it actually happened.' : "Change this only if you're logging it late."}
             </span>
           </label>
         </div>
 
-        {preview && (
+        {editing && !changed && <p className="mt-4 text-sm text-ink-dim">Nothing changed yet.</p>}
+
+        {preview && changed && (
           <div className="mt-4 rounded-xl bg-invictus-base px-4 py-3 text-sm text-ink-muted">
             {preview.before === preview.after ? (
               <>Health stays at {preview.after}%.</>
@@ -317,11 +370,11 @@ function ReportForm({
           </button>
           <button
             onClick={submit}
-            disabled={saving}
+            disabled={saving || !changed}
             className="flex items-center gap-2 rounded-[10px] bg-ink px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
           >
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            Log {CCTV_LABEL[type].toLowerCase()}
+            {editing ? 'Save changes' : `Log ${CCTV_LABEL[type].toLowerCase()}`}
           </button>
         </div>
       </div>
@@ -373,7 +426,7 @@ export default function CctvPage() {
   const history = useMemo(() => cctvHealthHistory(events, now, 7), [events, now]);
   const band = healthBand(state.health);
 
-  const [form, setForm] = useState<{ type: CctvEventType; camera?: string } | null>(null);
+  const [form, setForm] = useState<{ type: CctvEventType; camera?: string; editing?: CctvEvent } | null>(null);
   const [filter, setFilter] = useState<CctvTypeFilter>('all');
   const [range, setRange] = useState<LogRange>('all');
   const [shown, setShown] = useState(40);
@@ -400,6 +453,41 @@ export default function CctvPage() {
       createdByName: profileName(profile) !== 'Unknown' ? profileName(profile) : user.displayName || user.email || 'Unknown',
     };
     await setDoc(doc(db, 'cctvEvents', id), event);
+    setForm(null);
+  };
+
+  // An edit rewrites the report in place but appends what changed to its
+  // history, so the log keeps a true record of what was first filed.
+  const saveEdit = async (original: CctvEvent, draft: { type: CctvEventType; at: number; camera: string; note: string }) => {
+    if (!user) throw new Error('Not signed in');
+    const cameraEditable = original.type === 'down' || original.type === 'issue';
+    const changes = describeChanges([
+      { label: 'Type', before: CCTV_LABEL[original.type], after: CCTV_LABEL[draft.type] },
+      ...(cameraEditable ? [{ label: 'Camera', before: original.camera, after: draft.camera }] : []),
+      { label: 'Time', before: stamp(original.at), after: stamp(draft.at) },
+      { label: 'Notes', before: original.note, after: draft.note, quoted: true },
+    ]);
+    if (!changes.length) {
+      setForm(null);
+      return;
+    }
+    const edit: EditRecord = {
+      at: Date.now(),
+      by: user.uid,
+      byName: profileName(profile) !== 'Unknown' ? profileName(profile) : user.displayName || user.email || 'Unknown',
+      changes,
+    };
+    const { note: _n, ...rest } = original;
+    const updated: CctvEvent = {
+      ...rest,
+      type: draft.type,
+      at: draft.at,
+      points: cctvPoints({ type: draft.type }),
+      ...(cameraEditable && draft.camera ? { camera: draft.camera } : {}),
+      ...(draft.note ? { note: draft.note } : {}),
+      edits: [...(original.edits ?? []), edit],
+    };
+    await setDoc(doc(db, 'cctvEvents', original.id), updated);
     setForm(null);
   };
 
@@ -732,6 +820,7 @@ export default function CctvPage() {
               const e = l.event;
               const Icon = TYPE_ICON[e.type];
               const deletable = canDeleteEvent(e, user?.uid, isCommander, now);
+              const editable = canEditEvent(e, user?.uid, isCommander, canLog);
               return (
                 <div key={e.id} className={row}>
                   <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${TYPE_TINT[e.type]}`}>
@@ -744,6 +833,7 @@ export default function CctvPage() {
                       {e.createdAt - e.at > 10 * 60_000 && <> · logged {stamp(e.createdAt)}</>}
                     </p>
                     {e.note && <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">{e.note}</p>}
+                    <EditHistory edits={e.edits} />
                     <div className="mt-1.5 sm:hidden">
                       <Delta before={l.before} after={l.after} />
                     </div>
@@ -751,6 +841,16 @@ export default function CctvPage() {
                   <div className="max-sm:hidden">
                     <Delta before={l.before} after={l.after} />
                   </div>
+                  {editable && (
+                    <button
+                      onClick={() => setForm({ type: e.type, editing: e })}
+                      title="Edit this report"
+                      aria-label={`Edit ${eventTitle(e)}`}
+                      className="shrink-0 rounded-lg p-1.5 text-ink-placeholder transition-colors hover:bg-ink/[0.05] hover:text-ink"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                  )}
                   {deletable && (
                     <button
                       onClick={() => remove(e)}
@@ -782,10 +882,11 @@ export default function CctvPage() {
         <ReportForm
           initialType={form.type}
           initialCamera={form.camera}
+          editing={form.editing}
           events={events}
           now={Date.now()}
           onClose={() => setForm(null)}
-          onSave={save}
+          onSave={(draft) => (form.editing ? saveEdit(form.editing, draft) : save(draft))}
         />
       )}
     </div>

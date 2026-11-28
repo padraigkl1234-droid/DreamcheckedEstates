@@ -18,6 +18,7 @@
 
 import type { LogRange, LogRow } from '@/lib/firePanel';
 import { LOG_RANGES } from '@/lib/firePanel';
+import type { EditRecord } from '@/lib/healthEdits';
 
 export type CctvEventType = 'down' | 'issue' | 'restored' | 'check';
 
@@ -37,6 +38,8 @@ export interface CctvEvent {
   createdAt: number;
   createdBy: string;
   createdByName: string;
+  /** Every change made after it was filed, oldest first. */
+  edits?: EditRecord[];
 }
 
 export const CCTV_HIT = { down: 5, issue: 3, missedCheck: 5 };
@@ -233,6 +236,7 @@ export function cctvLogRows(entries: CctvLogEntry[]): LogRow[] {
       notes: e.note ?? '',
       by: e.createdByName,
       loggedAt: e.createdAt,
+      ...(e.edits?.length ? { edits: e.edits } : {}),
       before: l.before,
       after: l.after,
     };

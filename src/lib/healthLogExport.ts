@@ -9,6 +9,7 @@
 
 import { drawDreamlandWordmark, drawInvictusCorner, drawInvictusFooter } from '@/lib/brandMark';
 import { BAND_LABEL, healthBand, type LogRow } from '@/lib/firePanel';
+import { editHistoryText, editSummary } from '@/lib/healthEdits';
 
 export interface LogExportMeta {
   /** Heading for the location column: "Zone / device", "Camera". */
@@ -77,6 +78,7 @@ export async function exportLogXlsx(rows: LogRow[], meta: LogExportMeta) {
     { key: 'before', width: 15 },
     { key: 'after', width: 15 },
     { key: 'change', width: 10 },
+    { key: 'edits', width: 60 },
   ];
 
   // A short heading block above the table.
@@ -88,7 +90,7 @@ export async function exportLogXlsx(rows: LogRow[], meta: LogExportMeta) {
   for (const c of ['A2', 'A3', 'A4']) ws.getCell(c).font = { color: { argb: 'FF55514A' } };
 
   const head = ws.getRow(6);
-  head.values = ['When', 'Kind', meta.placeLabel ?? 'Zone / device', 'Notes', 'Logged by', 'Logged at', 'Health before', 'Health after', 'Change'];
+  head.values = ['When', 'Kind', meta.placeLabel ?? 'Zone / device', 'Notes', 'Logged by', 'Logged at', 'Health before', 'Health after', 'Change', 'Edit history'];
   head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   head.eachCell((cell) => {
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1C1A17' } };
@@ -109,6 +111,7 @@ export async function exportLogXlsx(rows: LogRow[], meta: LogExportMeta) {
       r.before / 100,
       r.after / 100,
       change,
+      editHistoryText(r.edits, dateTime),
     ];
     row.getCell(1).numFmt = 'dd mmm yyyy hh:mm';
     row.getCell(6).numFmt = 'dd mmm yyyy hh:mm';
@@ -116,6 +119,7 @@ export async function exportLogXlsx(rows: LogRow[], meta: LogExportMeta) {
     row.getCell(8).numFmt = '0%';
     row.getCell(9).numFmt = '+0;-0;0';
     row.getCell(4).alignment = { wrapText: true, vertical: 'top' };
+    row.getCell(10).alignment = { wrapText: true, vertical: 'top' };
     row.alignment = { vertical: 'top' };
     if (change < 0) row.getCell(9).font = { color: { argb: 'FFA92420' }, bold: true };
     if (change > 0) row.getCell(9).font = { color: { argb: 'FF0E6B47' }, bold: true };
@@ -127,7 +131,7 @@ export async function exportLogXlsx(rows: LogRow[], meta: LogExportMeta) {
     }
   });
 
-  ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6 + Math.max(rows.length, 1), column: 9 } };
+  ws.autoFilter = { from: { row: 6, column: 1 }, to: { row: 6 + Math.max(rows.length, 1), column: 10 } };
 
   const buf = await wb.xlsx.writeBuffer();
   save(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), fileName(meta, 'xlsx'));
@@ -183,7 +187,7 @@ export async function exportLogPdf(rows: LogRow[], meta: LogExportMeta) {
           dateTime(r.at),
           r.kind,
           r.zone || '—',
-          r.notes || '',
+          [r.notes, editSummary(r.edits, dateTime)].filter(Boolean).join('\n'),
           r.by,
           `${r.before}% to ${r.after}%${change ? ` (${change > 0 ? '+' : ''}${change})` : ''}`,
         ];

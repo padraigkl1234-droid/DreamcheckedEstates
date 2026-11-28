@@ -6,6 +6,7 @@
 
 import React from 'react';
 import { BAND_COLOUR, healthBand } from '@/lib/firePanel';
+import { editSummary, type EditRecord } from '@/lib/healthEdits';
 
 export const healthInputClass =
   'w-full rounded-[10px] border border-line bg-card px-3.5 py-2.5 text-[15px] text-ink outline-none transition-colors placeholder:text-ink-placeholder focus:border-ink';
@@ -66,5 +67,34 @@ export function Sparkline({ points }: { points: { at: number; health: number }[]
       <path d={area} fill={tone.bar} opacity={0.15} />
       <path d={d} fill="none" stroke={tone.bar} strokeWidth={2.5} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
     </svg>
+  );
+}
+
+/** Under a log row: who last edited it, with the full history behind a toggle. */
+export function EditHistory({ edits }: { edits?: EditRecord[] }) {
+  const [open, setOpen] = React.useState(false);
+  if (!edits?.length) return null;
+  return (
+    <div className="mt-1">
+      <button onClick={() => setOpen((o) => !o)} className="text-left text-[12px] text-ink-dim underline decoration-dotted underline-offset-2 hover:text-ink" aria-expanded={open}>
+        {editSummary(edits, stamp)}
+      </button>
+      {open && (
+        <ol className="mt-1.5 space-y-1.5 border-l-2 border-line pl-3">
+          {[...edits].reverse().map((e, i) => (
+            <li key={`${e.at}-${i}`} className="text-[12px] text-ink-muted">
+              <span className="font-medium text-ink">{e.byName}</span> · {stamp(e.at)}
+              <ul className="mt-0.5">
+                {e.changes.map((c, j) => (
+                  <li key={j} className="break-words">
+                    {c}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }

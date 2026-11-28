@@ -5,8 +5,9 @@
 //      someone else's name;
 //   3. reports are checked for shape (type, points, a camera on a down,
 //      issue or restore, what a restore closes, not dated in the future);
-//   4. the log is append-only, and a report can be taken back by whoever
-//      filed it for 15 minutes, by a commander at any time, by no one else.
+//   4. a report can be edited by whoever filed it or a commander, every edit
+//      is added to its history and that history can't be rewritten; it can
+//      be taken back by whoever filed it for 15 minutes, a commander any time.
 //
 // Run with `npm test` (starts the Firestore emulator for the run).
 
@@ -140,10 +141,50 @@ describe('cctv: report shape', () => {
   });
 });
 
-describe('cctv: append-only, with a short undo', () => {
-  it('nobody can edit a report, commander included', async () => {
-    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'fresh'), { note: 'changed' }));
-    await assertFails(updateDoc(doc(as('commander'), 'cctvEvents', 'old'), { points: 0 }));
+describe('cctv: edits keep their history, and a short undo', () => {
+  const edit = (uid: string, n = 1) => Array.from({ length: n }, (_, i) => ({ at: Date.now() + i, by: uid, byName: uid, changes: ['Notes: (none) → "x"'] }));
+
+  it('the filer can edit their report, any time, with an entry in its history', async () => {
+    await assertSucceeds(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { note: 'corrected', edits: edit('controller') }));
+  });
+
+  it('a commander can edit anyone\'s', async () => {
+    await assertSucceeds(updateDoc(doc(as('commander'), 'cctvEvents', 'old'), { camera: 'Elsewhere', edits: edit('commander') }));
+  });
+
+  it('nobody else can, nor another team, nor a viewer', async () => {
+    await assertFails(updateDoc(doc(as('controller2'), 'cctvEvents', 'old'), { note: 'x', edits: edit('controller2') }));
+    await assertFails(updateDoc(doc(as('outsiderCommander'), 'cctvEvents', 'old'), { note: 'x', edits: edit('outsiderCommander') }));
+    await assertFails(updateDoc(doc(as('viewer'), 'cctvEvents', 'old'), { note: 'x', edits: edit('viewer') }));
+  });
+
+  it('an edit must record itself, signed by the editor', async () => {
+    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { note: 'no history' }));
+    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { note: 'x', edits: edit('commander') }));
+    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { note: 'x', edits: edit('controller', 2) }));
+  });
+
+  it('earlier history can never be rewritten or dropped', async () => {
+    const first = edit('controller');
+    await assertSucceeds(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { note: 'one', edits: first }));
+    const forged = [{ ...first[0], changes: ['nothing to see'] }, ...edit('controller')];
+    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { note: 'two', edits: forged }));
+    await assertSucceeds(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { note: 'two', edits: [...first, ...edit('controller')] }));
+  });
+
+  it('the type can change only within its family', async () => {
+    await assertSucceeds(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { type: 'down', edits: edit('controller') }));
+    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'fresh'), { type: 'check', edits: edit('controller') }));
+  });
+
+  it('who filed it, when, and for which team can never change', async () => {
+    await assertFails(updateDoc(doc(as('commander'), 'cctvEvents', 'old'), { createdBy: 'commander', edits: edit('commander') }));
+    await assertFails(updateDoc(doc(as('commander'), 'cctvEvents', 'old'), { createdAt: 1, edits: edit('commander') }));
+    await assertFails(updateDoc(doc(as('commander'), 'cctvEvents', 'old'), { teamId: 'otherSite', edits: edit('commander') }));
+  });
+
+  it('an edit cannot date it in the future', async () => {
+    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { at: Date.now() + 10 * MIN, edits: edit('controller') }));
   });
 
   it('the filer can take it back within 15 minutes', async () => {
