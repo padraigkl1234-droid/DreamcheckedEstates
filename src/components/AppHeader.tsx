@@ -56,7 +56,7 @@ export function navHref(item: NavItem): string {
 
 /** The pages that get an icon of their own on the rail, in order. Anything
  *  not named here (the two group parents aside) falls into More. */
-const PRIMARY: PageKey[] = ['dashboard', 'calendar', 'tasks', 'sitemap', 'siteStatus', 'projectBoard', 'team'];
+const PRIMARY: PageKey[] = ['dashboard', 'calendar', 'tasks', 'sitemap', 'siteStatus', 'firePanel', 'projectBoard', 'team'];
 const MORE: PageKey[] = ['archive', 'reports', 'admin'];
 
 function initialsOf(name: string): string {

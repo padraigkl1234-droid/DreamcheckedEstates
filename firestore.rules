@@ -221,6 +221,38 @@ service cloud.firestore {
       allow delete: if isMasterAdmin() || isCommanderOf(resource.data.teamId);
     }
 
+    // The Fire Panel (/fire-panel) — a log of what has changed on the site's
+    // fire panel (fires, faults, disablements, enables), from which the
+    // panel's "health" is worked out on the client. Everyone on the team
+    // reads it; anyone but a viewer can log to it.
+    //
+    // It's a safety record, so it is append-only: nothing can be edited, a
+    // mistaken report is taken back by deleting it, and only a commander can
+    // do that after the first 15 minutes. The logger can take back their own
+    // report inside that window, in case of a slip.
+    match /firePanelEvents/{id} {
+      allow read: if isMasterAdmin() || inMyTeam(resource.data.teamId);
+      allow create: if isMasterAdmin() || (
+        inMyTeam(request.resource.data.teamId) &&
+        myRank() != 'viewer' &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.type in ['fire', 'fault', 'disablement', 'enable'] &&
+        request.resource.data.points is number &&
+        request.resource.data.points >= 0 && request.resource.data.points <= 100 &&
+        request.resource.data.at is number &&
+        // Not dated in the future (a minute's grace for clock drift).
+        request.resource.data.at <= request.time.toMillis() + 60000 &&
+        (request.resource.data.type != 'disablement' || request.resource.data.zone is string) &&
+        (request.resource.data.type != 'enable' || request.resource.data.enables is string)
+      );
+      allow update: if false;
+      allow delete: if isMasterAdmin() || isCommanderOf(resource.data.teamId) || (
+        inMyTeam(resource.data.teamId) &&
+        resource.data.createdBy == request.auth.uid &&
+        request.time.toMillis() - resource.data.createdAt < 15 * 60 * 1000
+      );
+    }
+
     // The Project Board (/project-board) — a team-wide pin board of
     // reminders, project notes and Capex ideas. Everyone on the team reads
     // it. A note belongs to whoever pinned it: only they (or a commander)

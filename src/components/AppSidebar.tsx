@@ -42,6 +42,7 @@ import {
   AlertTriangle,
   UserCheck,
   History,
+  Flame,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -72,6 +73,7 @@ export type PageKey =
   | 'tasks'
   | 'sitemap'
   | 'siteStatus'
+  | 'firePanel'
   | 'projectBoard'
   | 'team'
   | 'compliance'
@@ -103,6 +105,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'tasks', label: 'Task Manager', icon: ListChecks, feature: 'taskManager' },
   { key: 'sitemap', label: 'Site Map', icon: MapIcon, feature: 'siteMap' },
   { key: 'siteStatus', label: 'Site Status', icon: Ban, feature: 'siteStatus', route: '/site-status' },
+  { key: 'firePanel', label: 'Fire Panel', icon: Flame, feature: 'firePanel', route: '/fire-panel' },
   { key: 'projectBoard', label: 'Project Board', icon: Pin, feature: 'projectBoard', route: '/project-board' },
   { key: 'team', label: 'Team', icon: Users, feature: 'team', route: '/team' },
   { key: 'compliance', label: 'Compliance', icon: ShieldCheck, feature: 'compliance' },
@@ -128,6 +131,7 @@ export const NAV_LABEL_KEYS: Record<PageKey, string> = {
   tasks: 'nav.taskManager',
   sitemap: 'nav.siteMap',
   siteStatus: 'nav.siteStatus',
+  firePanel: 'nav.firePanel',
   projectBoard: 'nav.projectBoard',
   team: 'nav.team',
   compliance: 'nav.compliance',
@@ -168,6 +172,7 @@ const NAV_LAYOUT: { key: PageKey | NavGroupKey; gapBefore?: boolean }[] = [
   { key: 'tasks' },
   { key: 'sitemap' },
   { key: 'siteStatus' },
+  { key: 'firePanel' },
   { key: 'projectBoard' },
   { key: 'team' },
   { key: 'archive', gapBefore: true },

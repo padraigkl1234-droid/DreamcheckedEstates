@@ -1,0 +1,160 @@
+// Proves the Fire Panel's Firestore rules against the emulator:
+//   1. a team can only read and write its own panel's log;
+//   2. viewers can see it but not log to it, and a report can't be filed in
+//      someone else's name;
+//   3. reports are checked for shape (type, points, a zone on a
+//      disablement, a target on an enable, not dated in the future);
+//   4. the log is append-only, and a report can be taken back by whoever
+//      filed it for 15 minutes, by a commander at any time, by no one else.
+//
+// Run with `npm test` (starts the Firestore emulator for the run).
+
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, setLogLevel, updateDoc, where } from 'firebase/firestore';
+
+setLogLevel('silent');
+
+const A = 'dreamland';
+const B = 'otherSite';
+const MIN = 60_000;
+
+let env: RulesTestEnvironment;
+
+beforeAll(async () => {
+  const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':');
+  env = await initializeTestEnvironment({
+    projectId: 'demo-invictus',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host, port: Number(port) },
+  });
+});
+
+afterAll(async () => {
+  await env?.cleanup();
+});
+
+/** A well-formed report, filed by `uid` for `teamId`, overridable field by
+ *  field. An override of `undefined` removes the field: the SDK would
+ *  otherwise reject it client-side, and a test expecting a denial would then
+ *  pass for the wrong reason. */
+function report(uid: string, teamId: string, over: Record<string, unknown> = {}) {
+  const now = Date.now();
+  const r: Record<string, unknown> = { teamId, type: 'fault', at: now - MIN, points: 10, zone: 'Zone 3', createdAt: now, createdBy: uid, createdByName: uid, ...over };
+  for (const k of Object.keys(r)) if (r[k] === undefined) delete r[k];
+  return r;
+}
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const users: [string, string, string?][] = [
+      ['controller', A],
+      ['controller2', A],
+      ['viewer', A, 'viewer'],
+      ['commander', A, 'commander'],
+      ['outsider', B],
+      ['outsiderCommander', B, 'commander'],
+    ];
+    for (const [uid, teamId, rank] of users) {
+      await setDoc(doc(db, 'users', uid), { name: uid, teamId, ...(rank ? { rank } : {}) });
+    }
+    const now = Date.now();
+    // Logged a moment ago: still inside its filer's 15 minutes.
+    await setDoc(doc(db, 'firePanelEvents', 'fresh'), report('controller', A, { createdAt: now - 2 * MIN }));
+    // Logged 20 minutes ago: only a commander can remove it now.
+    await setDoc(doc(db, 'firePanelEvents', 'old'), report('controller', A, { createdAt: now - 20 * MIN }));
+    await setDoc(doc(db, 'firePanelEvents', 'theirs'), report('outsider', B));
+  });
+});
+
+const as = (uid: string) => env.authenticatedContext(uid).firestore();
+
+describe('fire panel: team isolation', () => {
+  it("a controller reads their own team's log", async () => {
+    await assertSucceeds(getDocs(query(collection(as('controller'), 'firePanelEvents'), where('teamId', '==', A))));
+    await assertSucceeds(getDoc(doc(as('viewer'), 'firePanelEvents', 'fresh')));
+  });
+
+  it("another team can neither read nor write it", async () => {
+    await assertFails(getDoc(doc(as('outsider'), 'firePanelEvents', 'fresh')));
+    await assertFails(getDocs(query(collection(as('outsider'), 'firePanelEvents'), where('teamId', '==', A))));
+    await assertFails(setDoc(doc(as('outsider'), 'firePanelEvents', 'x'), report('outsider', A)));
+    await assertFails(deleteDoc(doc(as('outsiderCommander'), 'firePanelEvents', 'old')));
+    await assertFails(getDoc(doc(as('controller'), 'firePanelEvents', 'theirs')));
+  });
+
+  it('a signed-out visitor sees nothing', async () => {
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'firePanelEvents', 'fresh')));
+  });
+});
+
+describe('fire panel: who can log', () => {
+  it('a controller logs each kind of change', async () => {
+    const db = as('controller');
+    await assertSucceeds(setDoc(doc(db, 'firePanelEvents', 'f1'), report('controller', A, { type: 'fire', points: 30 })));
+    await assertSucceeds(setDoc(doc(db, 'firePanelEvents', 'f2'), report('controller', A, { type: 'fault', points: 10, zone: undefined })));
+    await assertSucceeds(setDoc(doc(db, 'firePanelEvents', 'f3'), report('controller', A, { type: 'disablement', points: 15 })));
+    await assertSucceeds(setDoc(doc(db, 'firePanelEvents', 'f4'), report('controller', A, { type: 'enable', points: 0, enables: 'f3' })));
+  });
+
+  it('a viewer cannot log', async () => {
+    await assertFails(setDoc(doc(as('viewer'), 'firePanelEvents', 'v'), report('viewer', A)));
+  });
+
+  it("nobody can log in someone else's name", async () => {
+    await assertFails(setDoc(doc(as('controller'), 'firePanelEvents', 'x'), report('controller2', A)));
+  });
+});
+
+describe('fire panel: report shape', () => {
+  const tryWith = (over: Record<string, unknown>) =>
+    setDoc(doc(as('controller'), 'firePanelEvents', `s-${Math.random()}`), report('controller', A, over));
+
+  it('rejects an unknown type', async () => {
+    await assertFails(tryWith({ type: 'evacuation' }));
+  });
+  it('rejects points outside 0–100 or not a number', async () => {
+    await assertFails(tryWith({ points: 101 }));
+    await assertFails(tryWith({ points: -5 }));
+    await assertFails(tryWith({ points: '10' }));
+  });
+  it('rejects an event dated in the future', async () => {
+    await assertFails(tryWith({ at: Date.now() + 10 * MIN }));
+  });
+  it('a disablement needs its zone', async () => {
+    await assertFails(tryWith({ type: 'disablement', points: 15, zone: undefined }));
+  });
+  it('an enable needs the disablement it closes', async () => {
+    await assertFails(tryWith({ type: 'enable', points: 0 }));
+  });
+});
+
+describe('fire panel: append-only, with a short undo', () => {
+  it('nobody can edit a report, commander included', async () => {
+    await assertFails(updateDoc(doc(as('controller'), 'firePanelEvents', 'fresh'), { note: 'changed' }));
+    await assertFails(updateDoc(doc(as('commander'), 'firePanelEvents', 'old'), { points: 0 }));
+  });
+
+  it('the filer can take it back within 15 minutes', async () => {
+    await assertSucceeds(deleteDoc(doc(as('controller'), 'firePanelEvents', 'fresh')));
+  });
+
+  it('but not after', async () => {
+    await assertFails(deleteDoc(doc(as('controller'), 'firePanelEvents', 'old')));
+  });
+
+  it("another controller can't remove it, even inside the window", async () => {
+    await assertFails(deleteDoc(doc(as('controller2'), 'firePanelEvents', 'fresh')));
+  });
+
+  it('a commander can remove it at any time', async () => {
+    await assertSucceeds(deleteDoc(doc(as('commander'), 'firePanelEvents', 'old')));
+  });
+});
