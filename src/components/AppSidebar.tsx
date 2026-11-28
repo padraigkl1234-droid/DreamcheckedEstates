@@ -43,6 +43,7 @@ import {
   UserCheck,
   History,
   Flame,
+  Cctv,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -74,6 +75,7 @@ export type PageKey =
   | 'sitemap'
   | 'siteStatus'
   | 'firePanel'
+  | 'cctv'
   | 'projectBoard'
   | 'team'
   | 'compliance'
@@ -106,6 +108,7 @@ export const NAV_ITEMS: NavItem[] = [
   { key: 'sitemap', label: 'Site Map', icon: MapIcon, feature: 'siteMap' },
   { key: 'siteStatus', label: 'Site Status', icon: Ban, feature: 'siteStatus', route: '/site-status' },
   { key: 'firePanel', label: 'Fire Panel', icon: Flame, feature: 'firePanel', route: '/fire-panel' },
+  { key: 'cctv', label: 'CCTV', icon: Cctv, feature: 'cctv', route: '/cctv' },
   { key: 'projectBoard', label: 'Project Board', icon: Pin, feature: 'projectBoard', route: '/project-board' },
   { key: 'team', label: 'Team', icon: Users, feature: 'team', route: '/team' },
   { key: 'compliance', label: 'Compliance', icon: ShieldCheck, feature: 'compliance' },
@@ -132,6 +135,7 @@ export const NAV_LABEL_KEYS: Record<PageKey, string> = {
   sitemap: 'nav.siteMap',
   siteStatus: 'nav.siteStatus',
   firePanel: 'nav.firePanel',
+  cctv: 'nav.cctv',
   projectBoard: 'nav.projectBoard',
   team: 'nav.team',
   compliance: 'nav.compliance',
@@ -173,6 +177,7 @@ const NAV_LAYOUT: { key: PageKey | NavGroupKey; gapBefore?: boolean }[] = [
   { key: 'sitemap' },
   { key: 'siteStatus' },
   { key: 'firePanel' },
+  { key: 'cctv' },
   { key: 'projectBoard' },
   { key: 'team' },
   { key: 'archive', gapBefore: true },

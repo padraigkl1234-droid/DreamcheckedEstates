@@ -1,15 +1,22 @@
 'use client';
 
-// Exporting the Fire Panel log — whatever slice of it is on screen (the
-// chosen period and kind) — as an Excel workbook or a PDF.
+// Exporting a health log — the Fire Panel's or CCTV's, whatever slice of it
+// is on screen (the chosen period and kind) — as an Excel workbook or a PDF.
+// The page supplies the title and the summary line; the layout is shared.
 //
 // Both libraries are loaded only when someone presses the button, so neither
 // weighs on the page itself.
 
 import { drawDreamlandWordmark, drawInvictusCorner, drawInvictusFooter } from '@/lib/brandMark';
-import { BAND_LABEL, HIT, healthBand, type LogRow } from '@/lib/firePanel';
+import { BAND_LABEL, healthBand, type LogRow } from '@/lib/firePanel';
 
 export interface LogExportMeta {
+  /** Heading for the location column: "Zone / device", "Camera". */
+  placeLabel?: string;
+  /** e.g. "Fire panel log". */
+  title: string;
+  /** Start of the downloaded file's name, e.g. "fire-panel-log". */
+  fileSlug: string;
   teamName: string;
   /** e.g. "Last 30 days". */
   rangeLabel: string;
@@ -17,6 +24,11 @@ export interface LogExportMeta {
   kindLabel: string;
   /** Health at the moment of export. */
   healthNow: number;
+  /** One line counting what's in the export, and how it's scored. Plain
+   *  characters only: it goes into the PDF too. */
+  summary: string;
+  /** Kinds to pick out in red (e.g. "Fire"). */
+  alertKinds: string[];
   generatedAt: Date;
 }
 
@@ -29,7 +41,7 @@ const fileStamp = (d: Date) => {
 };
 
 const fileName = (meta: LogExportMeta, ext: string) =>
-  `fire-panel-log-${meta.rangeLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${fileStamp(meta.generatedAt)}.${ext}`;
+  `${meta.fileSlug}-${meta.rangeLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-${fileStamp(meta.generatedAt)}.${ext}`;
 
 function save(blob: Blob, name: string) {
   const url = URL.createObjectURL(blob);
@@ -42,12 +54,6 @@ function save(blob: Blob, name: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Counts by kind, for the summary at the top of both exports. */
-function tally(rows: LogRow[]) {
-  const n = (k: string) => rows.filter((r) => r.kind === k).length;
-  return { fires: n('Fire'), faults: n('Fault'), disablements: n('Disablement'), enables: n('Enable') };
-}
-
 // ---- Excel -------------------------------------------------------------------
 
 export async function exportLogXlsx(rows: LogRow[], meta: LogExportMeta) {
@@ -56,7 +62,7 @@ export async function exportLogXlsx(rows: LogRow[], meta: LogExportMeta) {
   wb.creator = 'INVICTUS';
   wb.created = meta.generatedAt;
 
-  const ws = wb.addWorksheet('Fire panel log', {
+  const ws = wb.addWorksheet(meta.title.slice(0, 31), {
     views: [{ state: 'frozen', ySplit: 6 }],
     pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
   });
@@ -74,19 +80,15 @@ export async function exportLogXlsx(rows: LogRow[], meta: LogExportMeta) {
   ];
 
   // A short heading block above the table.
-  const t = tally(rows);
-  ws.getCell('A1').value = 'Fire panel log';
+  ws.getCell('A1').value = meta.title;
   ws.getCell('A1').font = { bold: true, size: 16 };
   ws.getCell('A2').value = `${meta.teamName} · ${meta.rangeLabel} · ${meta.kindLabel}`;
   ws.getCell('A3').value = `Health now: ${meta.healthNow}% (${BAND_LABEL[healthBand(meta.healthNow)]}) · Exported ${dateTime(meta.generatedAt.getTime())}`;
-  ws.getCell('A4').value =
-    `${t.fires} fire${t.fires === 1 ? '' : 's'}, ${t.faults} fault${t.faults === 1 ? '' : 's'}, ` +
-    `${t.disablements} disablement${t.disablements === 1 ? '' : 's'}, ${t.enables} enable${t.enables === 1 ? '' : 's'} · ` +
-    `Scoring: fire −${HIT.fire}%, fault −${HIT.fault}%, disablement −${HIT.disablement}%`;
+  ws.getCell('A4').value = meta.summary;
   for (const c of ['A2', 'A3', 'A4']) ws.getCell(c).font = { color: { argb: 'FF55514A' } };
 
   const head = ws.getRow(6);
-  head.values = ['When', 'Kind', 'Zone / device', 'Notes', 'Logged by', 'Logged at', 'Health before', 'Health after', 'Change'];
+  head.values = ['When', 'Kind', meta.placeLabel ?? 'Zone / device', 'Notes', 'Logged by', 'Logged at', 'Health before', 'Health after', 'Change'];
   head.font = { bold: true, color: { argb: 'FFFFFFFF' } };
   head.eachCell((cell) => {
     cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1C1A17' } };
@@ -117,7 +119,7 @@ export async function exportLogXlsx(rows: LogRow[], meta: LogExportMeta) {
     row.alignment = { vertical: 'top' };
     if (change < 0) row.getCell(9).font = { color: { argb: 'FFA92420' }, bold: true };
     if (change > 0) row.getCell(9).font = { color: { argb: 'FF0E6B47' }, bold: true };
-    if (r.kind === 'Fire') row.getCell(2).font = { color: { argb: 'FFA92420' }, bold: true };
+    if (meta.alertKinds.includes(r.kind)) row.getCell(2).font = { color: { argb: 'FFA92420' }, bold: true };
     if (i % 2 === 1) {
       row.eachCell({ includeEmpty: true }, (cell) => {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF4F1E8' } };
@@ -152,7 +154,7 @@ export async function exportLogPdf(rows: LogRow[], meta: LogExportMeta) {
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(16);
   doc.setTextColor(...ink);
-  doc.text('Fire panel log', left, y);
+  doc.text(meta.title, left, y);
   y += 18;
 
   doc.setFont('helvetica', 'normal');
@@ -162,15 +164,10 @@ export async function exportLogPdf(rows: LogRow[], meta: LogExportMeta) {
   y += 14;
   doc.text(`Health now: ${meta.healthNow}% (${BAND_LABEL[healthBand(meta.healthNow)]}) · Exported ${dateTime(meta.generatedAt.getTime())}`, left, y);
   y += 14;
-  const t = tally(rows);
-  doc.text(
-    `${t.fires} fire${t.fires === 1 ? '' : 's'}, ${t.faults} fault${t.faults === 1 ? '' : 's'}, ` +
-      `${t.disablements} disablement${t.disablements === 1 ? '' : 's'}, ${t.enables} enable${t.enables === 1 ? '' : 's'} in this period. ` +
-      `Scoring: fire -${HIT.fire}%, fault -${HIT.fault}%, disablement -${HIT.disablement}%.`,
-    left,
-    y
-  );
-  y += 12;
+  // The summary can run to two lines; push the table down by however many.
+  const summaryLines: string[] = doc.splitTextToSize(meta.summary, right - left);
+  doc.text(summaryLines, left, y);
+  y += 12 + (summaryLines.length - 1) * 12;
 
   if (rows.length === 0) {
     y += 20;
@@ -179,7 +176,7 @@ export async function exportLogPdf(rows: LogRow[], meta: LogExportMeta) {
   } else {
     autoTable(doc, {
       startY: y + 10,
-      head: [['When', 'Kind', 'Zone / device', 'Notes', 'Logged by', 'Health']],
+      head: [['When', 'Kind', meta.placeLabel ?? 'Zone / device', 'Notes', 'Logged by', 'Health']],
       body: rows.map((r) => {
         const change = r.after - r.before;
         return [
@@ -206,7 +203,7 @@ export async function exportLogPdf(rows: LogRow[], meta: LogExportMeta) {
       didParseCell: (data) => {
         if (data.section !== 'body') return;
         const r = rows[data.row.index];
-        if (data.column.index === 1 && r.kind === 'Fire') {
+        if (data.column.index === 1 && meta.alertKinds.includes(r.kind)) {
           data.cell.styles.textColor = [169, 36, 32];
           data.cell.styles.fontStyle = 'bold';
         }

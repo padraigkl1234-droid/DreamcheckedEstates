@@ -24,6 +24,7 @@ export const TOGGLEABLE_PAGES: { key: string; label: string }[] = [
   { key: 'siteMap', label: 'Site Map' },
   { key: 'siteStatus', label: 'Site Status' },
   { key: 'firePanel', label: 'Fire Panel' },
+  { key: 'cctv', label: 'CCTV' },
   { key: 'projectBoard', label: 'Project Board' },
   { key: 'team', label: 'Team' },
   { key: 'taskManager', label: 'Task Manager' },

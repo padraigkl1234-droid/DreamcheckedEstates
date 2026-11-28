@@ -1,0 +1,164 @@
+// Proves the CCTV log's Firestore rules against the emulator (the same shape
+// as the Fire Panel's, see fire-panel-rules.test.ts):
+//   1. a team can only read and write its own panel's log;
+//   2. viewers can see it but not log to it, and a report can't be filed in
+//      someone else's name;
+//   3. reports are checked for shape (type, points, a camera on a down,
+//      issue or restore, what a restore closes, not dated in the future);
+//   4. the log is append-only, and a report can be taken back by whoever
+//      filed it for 15 minutes, by a commander at any time, by no one else.
+//
+// Run with `npm test` (starts the Firestore emulator for the run).
+
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from '@firebase/rules-unit-testing';
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, setLogLevel, updateDoc, where } from 'firebase/firestore';
+
+setLogLevel('silent');
+
+const A = 'dreamland';
+const B = 'otherSite';
+const MIN = 60_000;
+
+let env: RulesTestEnvironment;
+
+beforeAll(async () => {
+  const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':');
+  env = await initializeTestEnvironment({
+    projectId: 'demo-invictus',
+    firestore: { rules: readFileSync('firestore.rules', 'utf8'), host, port: Number(port) },
+  });
+});
+
+afterAll(async () => {
+  await env?.cleanup();
+});
+
+/** A well-formed report, filed by `uid` for `teamId`, overridable field by
+ *  field. An override of `undefined` removes the field: the SDK would
+ *  otherwise reject it client-side, and a test expecting a denial would then
+ *  pass for the wrong reason. */
+function report(uid: string, teamId: string, over: Record<string, unknown> = {}) {
+  const now = Date.now();
+  const r: Record<string, unknown> = { teamId, type: 'issue', at: now - MIN, points: 3, camera: 'Cam 3', createdAt: now, createdBy: uid, createdByName: uid, ...over };
+  for (const k of Object.keys(r)) if (r[k] === undefined) delete r[k];
+  return r;
+}
+
+beforeEach(async () => {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    const users: [string, string, string?][] = [
+      ['controller', A],
+      ['controller2', A],
+      ['viewer', A, 'viewer'],
+      ['commander', A, 'commander'],
+      ['outsider', B],
+      ['outsiderCommander', B, 'commander'],
+    ];
+    for (const [uid, teamId, rank] of users) {
+      await setDoc(doc(db, 'users', uid), { name: uid, teamId, ...(rank ? { rank } : {}) });
+    }
+    const now = Date.now();
+    // Logged a moment ago: still inside its filer's 15 minutes.
+    await setDoc(doc(db, 'cctvEvents', 'fresh'), report('controller', A, { createdAt: now - 2 * MIN }));
+    // Logged 20 minutes ago: only a commander can remove it now.
+    await setDoc(doc(db, 'cctvEvents', 'old'), report('controller', A, { createdAt: now - 20 * MIN }));
+    await setDoc(doc(db, 'cctvEvents', 'theirs'), report('outsider', B));
+  });
+});
+
+const as = (uid: string) => env.authenticatedContext(uid).firestore();
+
+describe('cctv: team isolation', () => {
+  it("a controller reads their own team's log", async () => {
+    await assertSucceeds(getDocs(query(collection(as('controller'), 'cctvEvents'), where('teamId', '==', A))));
+    await assertSucceeds(getDoc(doc(as('viewer'), 'cctvEvents', 'fresh')));
+  });
+
+  it("another team can neither read nor write it", async () => {
+    await assertFails(getDoc(doc(as('outsider'), 'cctvEvents', 'fresh')));
+    await assertFails(getDocs(query(collection(as('outsider'), 'cctvEvents'), where('teamId', '==', A))));
+    await assertFails(setDoc(doc(as('outsider'), 'cctvEvents', 'x'), report('outsider', A)));
+    await assertFails(deleteDoc(doc(as('outsiderCommander'), 'cctvEvents', 'old')));
+    await assertFails(getDoc(doc(as('controller'), 'cctvEvents', 'theirs')));
+  });
+
+  it('a signed-out visitor sees nothing', async () => {
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(), 'cctvEvents', 'fresh')));
+  });
+});
+
+describe('cctv: who can log', () => {
+  it('a controller logs each kind of change', async () => {
+    const db = as('controller');
+    await assertSucceeds(setDoc(doc(db, 'cctvEvents', 'c1'), report('controller', A, { type: 'down', points: 5 })));
+    await assertSucceeds(setDoc(doc(db, 'cctvEvents', 'c2'), report('controller', A, { type: 'issue', points: 3 })));
+    await assertSucceeds(setDoc(doc(db, 'cctvEvents', 'c3'), report('controller', A, { type: 'restored', points: 0, restores: ['c1', 'c2'] })));
+    await assertSucceeds(setDoc(doc(db, 'cctvEvents', 'c4'), report('controller', A, { type: 'check', points: 0, camera: undefined })));
+  });
+
+  it('a viewer cannot log', async () => {
+    await assertFails(setDoc(doc(as('viewer'), 'cctvEvents', 'v'), report('viewer', A)));
+  });
+
+  it("nobody can log in someone else's name", async () => {
+    await assertFails(setDoc(doc(as('controller'), 'cctvEvents', 'x'), report('controller2', A)));
+  });
+});
+
+describe('cctv: report shape', () => {
+  const tryWith = (over: Record<string, unknown>) =>
+    setDoc(doc(as('controller'), 'cctvEvents', `s-${Math.random()}`), report('controller', A, over));
+
+  it('rejects an unknown type', async () => {
+    await assertFails(tryWith({ type: 'fire' }));
+  });
+  it('rejects points outside 0–100 or not a number', async () => {
+    await assertFails(tryWith({ points: 101 }));
+    await assertFails(tryWith({ points: -5 }));
+    await assertFails(tryWith({ points: '10' }));
+  });
+  it('rejects an event dated in the future', async () => {
+    await assertFails(tryWith({ at: Date.now() + 10 * MIN }));
+  });
+  it('a camera down or issue needs its camera', async () => {
+    await assertFails(tryWith({ type: 'down', points: 5, camera: undefined }));
+    await assertFails(tryWith({ type: 'issue', points: 3, camera: undefined }));
+  });
+  it('a restore needs its camera and what it closes', async () => {
+    await assertFails(tryWith({ type: 'restored', points: 0 }));
+    await assertFails(tryWith({ type: 'restored', points: 0, restores: [] }));
+    await assertFails(tryWith({ type: 'restored', points: 0, camera: undefined, restores: ['x'] }));
+  });
+});
+
+describe('cctv: append-only, with a short undo', () => {
+  it('nobody can edit a report, commander included', async () => {
+    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'fresh'), { note: 'changed' }));
+    await assertFails(updateDoc(doc(as('commander'), 'cctvEvents', 'old'), { points: 0 }));
+  });
+
+  it('the filer can take it back within 15 minutes', async () => {
+    await assertSucceeds(deleteDoc(doc(as('controller'), 'cctvEvents', 'fresh')));
+  });
+
+  it('but not after', async () => {
+    await assertFails(deleteDoc(doc(as('controller'), 'cctvEvents', 'old')));
+  });
+
+  it("another controller can't remove it, even inside the window", async () => {
+    await assertFails(deleteDoc(doc(as('controller2'), 'cctvEvents', 'fresh')));
+  });
+
+  it('a commander can remove it at any time', async () => {
+    await assertSucceeds(deleteDoc(doc(as('commander'), 'cctvEvents', 'old')));
+  });
+});

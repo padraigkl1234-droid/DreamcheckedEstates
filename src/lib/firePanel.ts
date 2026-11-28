@@ -289,7 +289,14 @@ export function formatRemaining(ms: number): string {
   return m ? `${h}h ${m}m` : `${h}h`;
 }
 
-export function canDeleteEvent(e: FirePanelEvent, uid: string | undefined, isCommander: boolean, now: number): boolean {
+/** Shared by the Fire Panel and CCTV logs: whoever filed a report can take
+ *  it back for SELF_DELETE_MS, a commander any time. */
+export function canDeleteEvent(
+  e: Pick<FirePanelEvent, 'createdBy' | 'createdAt'>,
+  uid: string | undefined,
+  isCommander: boolean,
+  now: number
+): boolean {
   if (isCommander) return true;
   return !!uid && e.createdBy === uid && now - e.createdAt < SELF_DELETE_MS;
 }

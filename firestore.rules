@@ -253,6 +253,32 @@ service cloud.firestore {
       );
     }
 
+    // CCTV (/cctv) — the same shape as the Fire Panel log: cameras down, camera
+    // issues, restores and the daily check, from which CCTV "health" is
+    // worked out on the client. Team-readable; anyone but a viewer can log;
+    // append-only, with the same 15-minute take-back for whoever filed it.
+    match /cctvEvents/{id} {
+      allow read: if isMasterAdmin() || inMyTeam(resource.data.teamId);
+      allow create: if isMasterAdmin() || (
+        inMyTeam(request.resource.data.teamId) &&
+        myRank() != 'viewer' &&
+        request.resource.data.createdBy == request.auth.uid &&
+        request.resource.data.type in ['down', 'issue', 'restored', 'check'] &&
+        request.resource.data.points is number &&
+        request.resource.data.points >= 0 && request.resource.data.points <= 100 &&
+        request.resource.data.at is number &&
+        request.resource.data.at <= request.time.toMillis() + 60000 &&
+        (!(request.resource.data.type in ['down', 'issue', 'restored']) || request.resource.data.camera is string) &&
+        (request.resource.data.type != 'restored' || (request.resource.data.restores is list && request.resource.data.restores.size() > 0))
+      );
+      allow update: if false;
+      allow delete: if isMasterAdmin() || isCommanderOf(resource.data.teamId) || (
+        inMyTeam(resource.data.teamId) &&
+        resource.data.createdBy == request.auth.uid &&
+        request.time.toMillis() - resource.data.createdAt < 15 * 60 * 1000
+      );
+    }
+
     // The Project Board (/project-board) — a team-wide pin board of
     // reminders, project notes and Capex ideas. Everyone on the team reads
     // it. A note belongs to whoever pinned it: only they (or a commander)
