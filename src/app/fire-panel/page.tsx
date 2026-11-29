@@ -1,886 +1,738 @@
 'use client';
 
-// Fire Panel — the panel's "health", kept by the Ops controllers.
+// Fire panel — the panel's "health", kept by the Ops controllers. Layout
+// follows docs/design/fire-panel/FireMain.dc.html and is built from the same
+// components as the CCTV page (components/health): a header with the panel's
+// status, five figures, the active disablements and open faults beside the
+// weekly test and the week's health, then the activity log. Changes are
+// logged in a side panel (components/firePanel/FireReportDrawer).
 //
-// Whenever something changes on the fire panel (a fire, a fault, a zone
-// disabled or re-enabled) the controller logs it here with a short report.
-// Every report goes in the log and moves the health bar; see lib/firePanel
-// for the rules. Health is never stored, only worked out from the log, so
-// the 24-hour recovery after a fire or fault happens on its own.
+// The rules are in lib/firePanel: a fire costs 5 until 24 hours pass with no
+// new fire; a fault costs 3 until it's marked fixed; a disablement costs 5
+// until its zone is re-enabled. Event mode and weekly tests cost nothing.
 //
-// Anyone on the team can see it. Anyone but a viewer can log a change.
-// Whoever logged something can take it back for 15 minutes, in case of a
-// slip; after that only a commander can remove it, since it's a safety
-// record.
+// Anyone on the team can see it; anyone but a viewer can log, record cover
+// and mark faults fixed. Whoever logged something can edit it any time (with
+// a kept history) and take it back for 15 minutes; a commander can do either
+// at any time.
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { collection, deleteDoc, doc, onSnapshot, query, setDoc, where } from 'firebase/firestore';
-import {
-  Ban,
-  Flame,
-  ChevronDown,
-  FileSpreadsheet,
-  FileText,
-  Loader2,
-  Plus,
-  Power,
-  ShieldCheck,
-  Timer,
-  Pencil,
-  Trash2,
-  Wrench,
-  X,
-  type LucideIcon,
-} from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { deleteDoc, doc, setDoc } from 'firebase/firestore';
+import { ClipboardCheck, Info, Loader2, Plus } from 'lucide-react';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/components/AuthProvider';
 import { useProfile } from '@/components/ProfileProvider';
-import { FirePanelArt, HealthBar } from '@/components/FirePanelArt';
-import { Delta, EditHistory, Sparkline, ago, healthInputClass, stamp, toLocalInput } from '@/components/healthLog';
+import { stamp } from '@/components/healthLog';
+import { HealthTrendChart } from '@/components/health/HealthTrendChart';
+import { ActivityLog, type ActivityRow } from '@/components/health/ActivityLog';
+import { useHealthLog } from '@/components/health/useHealthLog';
+import {
+  BAND_TONE,
+  CheckCard,
+  HealthBarLine,
+  ItemsCard,
+  ItemsTable,
+  KpiStrip,
+  KpiTile,
+  PageBody,
+  PageHeader,
+  PageShell,
+  SideCard,
+  StatusTag,
+  TwoColumns,
+  btnPrimary,
+  btnSecondary,
+  btnSmall,
+  formatSpan,
+  hhmm,
+  th,
+  weekMoveText,
+} from '@/components/health/kit';
+import { FireReportDrawer, KIND_TONE, type DrawerMode, type FireDraft } from '@/components/firePanel/FireReportDrawer';
+import { useToast } from '@/hooks/use-toast';
 import { canEditEvent, describeChanges, type EditRecord } from '@/lib/healthEdits';
 import { featureEnabled, profileName } from '@/lib/teams';
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  BAND_COLOUR,
   BAND_LABEL,
-  CLEAR_MS,
+  EVACUATION_LABEL,
   EVENT_LABEL,
   HIT,
-  MAX_BACKDATE_MS,
   LOG_RANGES,
-  filterLog,
-  logRows,
-  pointsFor,
+  OUTCOME_LABEL,
+  SCOPE_SHORT,
+  WHOLE_PANEL,
   buildLog,
   canDeleteEvent,
-  formatRemaining,
+  coverLabel,
+  filterLog,
+  fireDetails,
   healthBand,
   healthHistory,
-  knownZones,
+  logRows,
   panelStateAt,
-  type FireEventType,
+  pointsFor,
   type FirePanelEvent,
   type LogEntry,
   type LogRange,
   type LogTypeFilter,
 } from '@/lib/firePanel';
 
-const genId = () => `fpe-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+const genId = () => `fp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-const TYPE_ICON: Record<FireEventType, LucideIcon> = { fire: Flame, fault: Wrench, disablement: Ban, enable: Power };
-/** Soft tints for the log and the reports list — the bright ones are kept
- *  for the cartoon. */
-const TYPE_TINT: Record<FireEventType, string> = {
-  fire: 'bg-[#FBDCD5] text-[#A8321F]',
-  fault: 'bg-[#FBE8C4] text-[#7A5200]',
-  disablement: 'bg-[#F7EDB8] text-[#6B5A00]',
-  enable: 'bg-[#D8F0DF] text-[#1E6B3A]',
-};
-
-function eventTitle(e: FirePanelEvent): string {
-  if (e.type === 'enable') return `Enabled${e.zone ? ` ${e.zone}` : ''}`;
-  if (e.type === 'disablement') return `Disabled${e.zone ? ` ${e.zone}` : ''}`;
-  return `${EVENT_LABEL[e.type]}${e.zone ? ` · ${e.zone}` : ''}`;
-}
-
-// ---- The report form ----------------------------------------------------------
-
-const FORM_TYPES: { type: FireEventType; blurb: string }[] = [
-  { type: 'fire', blurb: `−${HIT.fire}%, back 24h after the last fire or fault` },
-  { type: 'fault', blurb: `−${HIT.fault}%, back 24h after the last fire or fault` },
-  { type: 'disablement', blurb: `−${HIT.disablement}%, until the zone is enabled` },
-  { type: 'enable', blurb: 'Gives back what that disablement took' },
+const CHIPS: { id: LogTypeFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'fire', label: 'Fire' },
+  { id: 'fault', label: 'Fault' },
+  { id: 'disablement', label: 'Disablement' },
+  { id: 'enable', label: 'Re-enabled' },
+  { id: 'event', label: 'Event mode' },
+  { id: 'test', label: 'Test' },
 ];
 
-/** What a report's type may be changed to when it's edited: fires and faults
- *  swap freely, but a disablement or an enable is linked to the other, so
- *  those stay what they are. */
-const EDITABLE_TYPES: Record<FireEventType, FireEventType[]> = {
-  fire: ['fire', 'fault'],
-  fault: ['fire', 'fault'],
-  disablement: ['disablement'],
-  enable: ['enable'],
-};
+/** Words that, appearing in two disablements' reasons, suggest one cause. */
+const CAUSES: { re: RegExp; label: string }[] = [
+  { re: /weather|rain|wind|exposed/i, label: 'weather-exposed heads' },
+  { re: /false alarm/i, label: 'repeated false alarms' },
+  { re: /haze|smoke machine|fog/i, label: 'haze or smoke' },
+  { re: /dust|works|contractor|building/i, label: 'building works' },
+  { re: /steam|shower|kitchen|cooking/i, label: 'steam or cooking' },
+  { re: /leak|water|damp/i, label: 'water ingress' },
+];
 
-function ReportForm({
-  initialType,
-  initialEnables,
-  editing,
-  events,
-  now,
-  onClose,
-  onSave,
-}: {
-  initialType: FireEventType;
-  initialEnables?: string;
-  /** Set when editing an existing report rather than logging a new one. */
-  editing?: FirePanelEvent;
-  events: FirePanelEvent[];
-  now: number;
-  onClose: () => void;
-  onSave: (draft: { type: FireEventType; at: number; zone: string; note: string; enables?: FirePanelEvent }) => Promise<void>;
-}) {
-  const [type, setType] = useState<FireEventType>(editing?.type ?? initialType);
-  const [zone, setZone] = useState(editing?.zone ?? '');
-  const [note, setNote] = useState(editing?.note ?? '');
-  const [when, setWhen] = useState(() => toLocalInput(editing?.at ?? now));
-  const [enables, setEnables] = useState<string>(initialEnables ?? '');
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const state = panelStateAt(events, now);
-  const open = state.openDisablements;
-  const zones = useMemo(() => knownZones(events), [events]);
-  // Editing an enable: its disablement is closed (by this very enable), so
-  // look it up in the whole log rather than among the open ones.
-  const target = editing ? events.find((d) => d.id === editing.enables) : open.find((d) => d.id === enables);
-  const allowedTypes = editing ? EDITABLE_TYPES[editing.type] : null;
-
-  // Default the enable picker to the only thing that can be enabled.
-  useEffect(() => {
-    if (!editing && type === 'enable' && !enables && open.length === 1) setEnables(open[0].id);
-  }, [editing, type, enables, open]);
-
-  // The time box only holds minutes. If an edit leaves it alone, keep the
-  // original time to the second rather than quietly rounding it.
-  const at = editing && when === toLocalInput(editing.at) ? editing.at : new Date(when).getTime();
-  const whenValid = Number.isFinite(at) && at <= now + 60_000 && (!!editing || at >= now - MAX_BACKDATE_MS);
-  const changed =
-    !editing ||
-    type !== editing.type ||
-    at !== editing.at ||
-    zone.trim() !== (editing.zone ?? '').trim() ||
-    note.trim() !== (editing.note ?? '').trim();
-
-  // What logging this would do to health now.
-  const preview = useMemo(() => {
-    if (!whenValid) return null;
-    if (type === 'enable' && !target) return null;
-    if (editing) {
-      // The log as it would be with this report changed, read at now.
-      const edited: FirePanelEvent = { ...editing, type, at, zone: zone.trim() || undefined, points: pointsFor({ type }) };
-      return { before: state.health, after: panelStateAt([...events.filter((e) => e.id !== editing.id), edited], now).health };
-    }
-    const draft: FirePanelEvent = {
-      id: '__draft__',
-      teamId: '',
-      type,
-      at,
-      points: type === 'enable' ? 0 : HIT[type],
-      ...(type === 'enable' && target ? { enables: target.id } : {}),
-      createdAt: now,
-      createdBy: '',
-      createdByName: '',
-    };
-    return { before: state.health, after: panelStateAt([...events, draft], Math.max(now, at)).health };
-  }, [type, at, zone, whenValid, target, editing, events, now, state.health]);
-
-  const lateIncident = (type === 'fire' || type === 'fault') && whenValid && now - at >= CLEAR_MS;
-
-  const submit = async () => {
-    setError(null);
-    if (!whenValid) {
-      return setError(editing ? "That time doesn't work: it can't be in the future." : "That time doesn't work: it can't be in the future or more than 7 days ago.");
-    }
-    if (editing?.type === 'disablement') {
-      const enabledBy = events.find((e) => e.type === 'enable' && e.enables === editing.id);
-      if (enabledBy && at > enabledBy.at) return setError(`It was enabled at ${stamp(enabledBy.at)}, so it can't have been disabled after that.`);
-    }
-    if (type === 'disablement' && !zone.trim()) return setError('Which zone or device was disabled?');
-    if (type === 'enable' && !target) return setError('Pick which disablement has been enabled.');
-    if (type === 'enable' && target && at < target.at) return setError("It can't be enabled before it was disabled.");
-    setSaving(true);
-    try {
-      await onSave({ type, at, zone: zone.trim(), note: note.trim(), enables: target });
-    } catch (e) {
-      console.error(editing ? 'Could not save the edit:' : 'Could not log fire panel change:', e);
-      setError('That did not save. Check your connection and that the Firestore rules have been published.');
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-ink/40 p-4 backdrop-blur-[2px] sm:items-center" onClick={onClose}>
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={editing ? 'Edit a fire panel report' : 'Log a fire panel change'}
-        className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-line bg-card p-6 max-md:p-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-[19px] font-semibold text-ink">{editing ? 'Edit report' : 'Log a panel change'}</h2>
-            <p className="mt-0.5 text-sm text-ink-dim">
-              {editing ? 'Your changes are kept in the report\'s history.' : 'What happened on the fire panel?'}
-            </p>
-          </div>
-          <button onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-ink-dim hover:bg-ink/[0.05] hover:text-ink">
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          {FORM_TYPES.map(({ type: t, blurb }) => {
-            const Icon = TYPE_ICON[t];
-            const on = type === t;
-            const locked = !!allowedTypes && !allowedTypes.includes(t);
-            const unavailable = locked || (!editing && t === 'enable' && open.length === 0);
-            return (
-              <button
-                key={t}
-                onClick={() => setType(t)}
-                disabled={unavailable}
-                aria-pressed={on}
-                className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
-                  on ? 'border-ink bg-ink/[0.04]' : 'border-line hover:border-ink-placeholder'
-                }`}
-              >
-                <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${TYPE_TINT[t]}`}>
-                  <Icon className="h-4 w-4" />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-[15px] font-semibold text-ink">{EVENT_LABEL[t]}</span>
-                  <span className="block text-xs leading-snug text-ink-dim">{locked ? "Can't change to this" : unavailable ? 'Nothing is disabled' : blurb}</span>
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="mt-4 space-y-3">
-          {type === 'enable' && editing ? (
-            <div className="rounded-xl border border-line px-3 py-2.5">
-              <p className="text-xs text-ink-dim">Enables</p>
-              <p className="text-[15px] font-medium text-ink">{target?.zone || editing.zone || 'Unnamed zone'}</p>
-              {target && <p className="text-xs text-ink-dim">Disabled {stamp(target.at)} by {target.createdByName}</p>}
-            </div>
-          ) : type === 'enable' ? (
-            <div>
-              <p className="mb-1.5 text-sm font-medium text-ink">Which has been re-enabled?</p>
-              <div className="space-y-1.5">
-                {open.map((d) => (
-                  <label
-                    key={d.id}
-                    className={`flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors ${
-                      enables === d.id ? 'border-ink bg-ink/[0.04]' : 'border-line hover:border-ink-placeholder'
-                    }`}
-                  >
-                    <input type="radio" name="enables" value={d.id} checked={enables === d.id} onChange={() => setEnables(d.id)} className="accent-[#1C1A17]" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[15px] font-medium text-ink">{d.zone || 'Unnamed zone'}</span>
-                      <span className="block text-xs text-ink-dim">
-                        Disabled {stamp(d.at)} by {d.createdByName}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-xs font-semibold text-ok-darker">+{pointsFor(d)}%</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-ink">
-                {type === 'disablement' ? 'Zone or device disabled' : 'Zone or device'}
-                {type !== 'disablement' && <span className="font-normal text-ink-dim"> (optional)</span>}
-              </span>
-              <input
-                value={zone}
-                onChange={(e) => setZone(e.target.value)}
-                list="fire-panel-zones"
-                placeholder={type === 'fire' ? 'e.g. Zone 3 — Ballroom' : type === 'fault' ? 'e.g. Detector 2.14, Arcade' : 'e.g. Zone 7 — Scenic kitchen'}
-                maxLength={80}
-                className={healthInputClass}
-              />
-              <datalist id="fire-panel-zones">
-                {zones.map((z) => (
-                  <option key={z} value={z} />
-                ))}
-              </datalist>
-            </label>
-          )}
-
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-ink">
-              Notes <span className="font-normal text-ink-dim">(optional)</span>
-            </span>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              rows={3}
-              maxLength={600}
-              placeholder={
-                type === 'fire'
-                  ? 'What happened, and what was done'
-                  : type === 'fault'
-                    ? 'What the panel showed, who was told'
-                    : type === 'disablement'
-                      ? 'Why, and for how long'
-                      : 'Anything to add'
-              }
-              className={`${healthInputClass} resize-y`}
-            />
-          </label>
-
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-ink">When</span>
-            <input
-              type="datetime-local"
-              value={when}
-              max={toLocalInput(now)}
-              min={editing ? undefined : toLocalInput(now - MAX_BACKDATE_MS)}
-              onChange={(e) => setWhen(e.target.value)}
-              className={healthInputClass}
-            />
-            <span className="mt-1 block text-xs text-ink-dim">
-              {editing ? 'When it actually happened.' : "Change this only if you're logging it late."} The 24-hour clock runs from this time.
-            </span>
-          </label>
-        </div>
-
-        {editing && !changed && <p className="mt-4 text-sm text-ink-dim">Nothing changed yet.</p>}
-
-        {preview && changed && (
-          <div className="mt-4 rounded-xl bg-invictus-base px-4 py-3 text-sm text-ink-muted">
-            {preview.before === preview.after ? (
-              lateIncident ? (
-                <>This was more than 24 hours ago, so it goes in the log but health has already recovered from it.</>
-              ) : (
-                <>Health stays at {preview.after}%.</>
-              )
-            ) : (
-              <>
-                Health goes from <span className="font-semibold text-ink">{preview.before}%</span> to{' '}
-                <span className="font-semibold text-ink">{preview.after}%</span>.
-              </>
-            )}
-          </div>
-        )}
-
-        {error && <p className="mt-3 text-sm font-medium text-danger">{error}</p>}
-
-        <div className="mt-5 flex justify-end gap-2">
-          <button onClick={onClose} className="rounded-[10px] border border-line px-4 py-2.5 text-sm font-medium text-ink hover:bg-ink/[0.04]">
-            Cancel
-          </button>
-          <button
-            onClick={submit}
-            disabled={saving || !changed}
-            className="flex items-center gap-2 rounded-[10px] bg-ink px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-          >
-            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-            {editing ? 'Save changes' : `Log ${EVENT_LABEL[type].toLowerCase()}`}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+/** Midnight at the start of this Monday (local). */
+function weekStart(now: number): number {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return d.getTime();
 }
 
-// ---- The page -----------------------------------------------------------------
-
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export default function FirePanelPage() {
   const { user } = useAuth();
   const { profile, team, isMaster, loading: profileLoading } = useProfile();
+  const { toast } = useToast();
   const teamId = profile?.teamId ?? null;
   const pageEnabled = isMaster || featureEnabled(team?.features, 'firePanel');
   const isCommander = isMaster || profile?.rank === 'commander';
   const canLog = !!user && (isMaster || profile?.rank !== 'viewer');
+  const myName = profileName(profile) !== 'Unknown' ? profileName(profile) : user?.displayName || user?.email || 'Unknown';
 
-  const [events, setEvents] = useState<FirePanelEvent[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
-
-  // The 24-hour recovery is time-driven, so the page keeps its own clock.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
-    if (!teamId) return;
-    const q = query(collection(db, 'firePanelEvents'), where('teamId', '==', teamId));
-    return onSnapshot(
-      q,
-      (snap) => {
-        setEvents(snap.docs.map((d) => ({ ...(d.data() as FirePanelEvent), id: d.id })));
-        setLoaded(true);
-        setLoadError(null);
-      },
-      (err) => {
-        console.error('Could not load the fire panel log:', err);
-        setLoaded(true);
-        setLoadError('The fire panel log could not be loaded. If this is new, the Firestore rules may need publishing.');
-      }
-    );
-  }, [teamId]);
+  const { events, loaded, updatedAt, loadError, now } = useHealthLog<FirePanelEvent>('firePanelEvents', teamId, 'fire panel log');
 
   const state = useMemo(() => panelStateAt(events, now), [events, now]);
   const log = useMemo(() => buildLog(events, now), [events, now]);
   const history = useMemo(() => healthHistory(events, now, 7), [events, now]);
   const band = healthBand(state.health);
 
-  const [form, setForm] = useState<{ type: FireEventType; enables?: string; editing?: FirePanelEvent } | null>(null);
+  const [drawer, setDrawer] = useState<DrawerMode | null>(null);
+  const [drawerKey, setDrawerKey] = useState(0);
+  const openDrawer = (m: DrawerMode) => {
+    setDrawerKey((k) => k + 1);
+    setDrawer(m);
+  };
   const [filter, setFilter] = useState<LogTypeFilter>('all');
-  const [range, setRange] = useState<LogRange>('all');
+  const [range, setRange] = useState<LogRange>('7d');
   const [exporting, setExporting] = useState<'xlsx' | 'pdf' | null>(null);
-  const [shown, setShown] = useState(40);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [ending, setEnding] = useState(false);
 
-  const save = async (draft: { type: FireEventType; at: number; zone: string; note: string; enables?: FirePanelEvent }) => {
+  /** The optional details of a draft, leaving out anything empty. */
+  const details = (d: FireDraft): Partial<FirePanelEvent> => ({
+    ...(d.note ? { note: d.note } : {}),
+    ...(d.disablementScope ? { disablementScope: d.disablementScope } : {}),
+    ...(d.coverMeasures.length ? { coverMeasures: d.coverMeasures } : {}),
+    ...(d.plannedReenableAt ? { plannedReenableAt: d.plannedReenableAt } : {}),
+    ...(d.authorisedBy ? { authorisedBy: d.authorisedBy } : {}),
+    ...(d.outcome ? { outcome: d.outcome } : {}),
+    ...(d.evacuation ? { evacuation: d.evacuation } : {}),
+    ...(d.fireServiceAttended ? { fireServiceAttended: true } : {}),
+    ...(d.eventName ? { eventName: d.eventName } : {}),
+    ...(d.eventModeEndsAt ? { eventModeEndsAt: d.eventModeEndsAt } : {}),
+    ...(d.callPointRef ? { callPointRef: d.callPointRef } : {}),
+    ...(d.testResult ? { testResult: d.testResult } : {}),
+    ...(d.contractorNotified ? { contractorNotified: true } : {}),
+    ...(d.contractorName ? { contractorName: d.contractorName } : {}),
+    ...(d.jobReference ? { jobReference: d.jobReference } : {}),
+  });
+
+  const base = () => ({ teamId: teamId as string, createdAt: Date.now(), createdBy: (user as { uid: string }).uid, createdByName: myName });
+
+  const save = async (d: FireDraft) => {
     if (!user || !teamId) throw new Error('Not signed in to a team');
+    if (d.type === 'cover') return;
+    const type = d.type;
     const id = genId();
     const event: FirePanelEvent = {
       id,
-      teamId,
-      type: draft.type,
-      at: draft.at,
-      points: draft.type === 'enable' ? 0 : HIT[draft.type],
-      ...(draft.type === 'enable' && draft.enables
-        ? { enables: draft.enables.id, ...(draft.enables.zone ? { zone: draft.enables.zone } : {}) }
-        : draft.zone
-          ? { zone: draft.zone }
-          : {}),
-      ...(draft.note ? { note: draft.note } : {}),
-      createdAt: Date.now(),
-      createdBy: user.uid,
-      createdByName: profileName(profile) !== 'Unknown' ? profileName(profile) : user.displayName || user.email || 'Unknown',
+      ...base(),
+      type,
+      at: d.at,
+      points: pointsFor({ type }),
+      ...(d.zone ? { zone: d.zone } : {}),
+      ...(type === 'fault' ? { untilFixed: true } : {}),
+      ...(type === 'enable' && d.target ? { enables: d.target.id } : {}),
+      ...(type === 'fixed' && d.target ? { fixes: d.target.id, ...(d.target.zone ? { zone: d.target.zone } : {}) } : {}),
+      ...(type === 'faultUpdate' && d.target ? { updates: d.target.id, ...(d.target.zone ? { zone: d.target.zone } : {}) } : {}),
+      ...details(d),
     };
     await setDoc(doc(db, 'firePanelEvents', id), event);
-    setForm(null);
+    let extra: FirePanelEvent | null = null;
+    if (d.alsoLogFault) {
+      const fid = genId();
+      extra = {
+        id: fid,
+        ...base(),
+        type: 'fault',
+        at: d.at,
+        points: HIT.fault,
+        untilFixed: true,
+        zone: d.zone || WHOLE_PANEL,
+        note: `Weekly test failed at call point ${d.callPointRef}.${d.note ? ` ${d.note}` : ''}`,
+      };
+      await setDoc(doc(db, 'firePanelEvents', fid), extra);
+    }
+    setDrawer(null);
+    const after = panelStateAt([...events, event, ...(extra ? [extra] : [])], Math.max(Date.now(), d.at)).health;
+    toast({
+      title:
+        type === 'fixed'
+          ? 'Fault marked fixed'
+          : type === 'faultUpdate'
+            ? 'Update added'
+            : type === 'test'
+              ? `Weekly test logged${d.testResult === 'fail' ? ' (fail)' : ''}${extra ? ', with a fault' : ''}`
+              : `${EVENT_LABEL[type]} logged`,
+      description: `${event.zone ? `${event.zone} · ` : ''}Panel health ${after}%.`,
+    });
   };
 
-  // An edit rewrites the report in place but appends what changed to its
+  // An edit rewrites the entry in place but appends what changed to its
   // history, so the log keeps a true record of what was first filed.
-  const saveEdit = async (original: FirePanelEvent, draft: { type: FireEventType; at: number; zone: string; note: string }) => {
+  const saveEdit = async (original: FirePanelEvent, d: FireDraft) => {
     if (!user) throw new Error('Not signed in');
-    const changes = describeChanges([
-      { label: 'Type', before: EVENT_LABEL[original.type], after: EVENT_LABEL[draft.type] },
-      ...(original.type === 'enable' ? [] : [{ label: 'Zone', before: original.zone, after: draft.zone }]),
-      { label: 'Time', before: stamp(original.at), after: stamp(draft.at) },
-      { label: 'Notes', before: original.note, after: draft.note, quoted: true },
-    ]);
+    const coverOnly = d.type === 'cover';
+    const type = coverOnly ? original.type : (d.type as FirePanelEvent['type']);
+    const covers = (ids?: string[]) => (ids ?? []).map(coverLabel).join(', ');
+    const yesNo = (b?: boolean) => (b ? 'Yes' : 'No');
+    const t = (ms?: number) => (ms ? stamp(ms) : '');
+    const changes = coverOnly
+      ? describeChanges([{ label: 'Cover', before: covers(original.coverMeasures), after: covers(d.coverMeasures) }])
+      : describeChanges([
+          { label: 'Type', before: EVENT_LABEL[original.type], after: EVENT_LABEL[type] },
+          ...(original.type !== 'enable' && original.type !== 'fixed' && original.type !== 'faultUpdate' && original.type !== 'eventEnd'
+            ? [{ label: 'Zone', before: original.zone, after: d.zone }]
+            : []),
+          { label: 'Time', before: stamp(original.at), after: stamp(d.at) },
+          ...(type === 'disablement'
+            ? [
+                { label: "What's disabled", before: original.disablementScope && SCOPE_SHORT[original.disablementScope], after: d.disablementScope && SCOPE_SHORT[d.disablementScope] },
+                { label: 'Cover', before: covers(original.coverMeasures), after: covers(d.coverMeasures) },
+                { label: 'Planned re-enable', before: t(original.plannedReenableAt), after: t(d.plannedReenableAt) },
+                { label: 'Authorised by', before: original.authorisedBy, after: d.authorisedBy },
+              ]
+            : []),
+          ...(type === 'fire'
+            ? [
+                { label: 'Outcome', before: original.outcome && OUTCOME_LABEL[original.outcome], after: d.outcome && OUTCOME_LABEL[d.outcome] },
+                { label: 'Evacuation', before: original.evacuation && EVACUATION_LABEL[original.evacuation], after: d.evacuation && EVACUATION_LABEL[d.evacuation] },
+                { label: 'Fire service attended', before: yesNo(original.fireServiceAttended), after: yesNo(d.fireServiceAttended) },
+              ]
+            : []),
+          ...(type === 'event'
+            ? [
+                { label: 'Event', before: original.eventName, after: d.eventName },
+                { label: 'Back to normal by', before: t(original.eventModeEndsAt), after: t(d.eventModeEndsAt) },
+              ]
+            : []),
+          ...(type === 'test'
+            ? [
+                { label: 'Call point', before: original.callPointRef, after: d.callPointRef },
+                { label: 'Result', before: original.testResult, after: d.testResult },
+              ]
+            : []),
+          ...(type !== 'eventEnd'
+            ? [
+                { label: 'Contractor notified', before: yesNo(original.contractorNotified), after: yesNo(d.contractorNotified) },
+                { label: 'Contractor', before: original.contractorName, after: d.contractorName },
+                { label: 'Job reference', before: original.jobReference, after: d.jobReference },
+              ]
+            : []),
+          { label: 'Notes', before: original.note, after: d.note, quoted: true },
+        ]);
     if (!changes.length) {
-      setForm(null);
+      setDrawer(null);
       return;
     }
-    const edit: EditRecord = {
-      at: Date.now(),
-      by: user.uid,
-      byName: profileName(profile) !== 'Unknown' ? profileName(profile) : user.displayName || user.email || 'Unknown',
-      changes,
-    };
-    const { zone: _z, note: _n, ...rest } = original;
-    const updated: FirePanelEvent = {
-      ...rest,
-      type: draft.type,
-      at: draft.at,
-      points: pointsFor({ type: draft.type }),
-      // An enable keeps the zone it copied from its disablement.
-      ...(original.type === 'enable' ? (original.zone ? { zone: original.zone } : {}) : draft.zone ? { zone: draft.zone } : {}),
-      ...(draft.note ? { note: draft.note } : {}),
-      edits: [...(original.edits ?? []), edit],
-    };
+    const edit: EditRecord = { at: Date.now(), by: user.uid, byName: myName, changes };
+    let updated: FirePanelEvent;
+    if (coverOnly) {
+      const { coverMeasures: _c, ...rest } = original;
+      updated = { ...rest, ...(d.coverMeasures.length ? { coverMeasures: d.coverMeasures } : {}), edits: [...(original.edits ?? []), edit] };
+    } else {
+      const {
+        note: _n, disablementScope: _s, coverMeasures: _c, plannedReenableAt: _p, authorisedBy: _a, outcome: _o, evacuation: _e, fireServiceAttended: _f,
+        eventName: _en, eventModeEndsAt: _ee, callPointRef: _cp, testResult: _tr, contractorNotified: _cn, contractorName: _cc, jobReference: _j, zone: _z, untilFixed: _u,
+        ...rest
+      } = original;
+      const keepZone = ['enable', 'fixed', 'faultUpdate', 'eventEnd'].includes(original.type) ? original.zone : d.zone;
+      updated = {
+        ...rest,
+        type,
+        at: d.at,
+        points: pointsFor({ type }),
+        ...(keepZone ? { zone: keepZone } : {}),
+        // A fault counts until fixed; one changed into a fire no longer does.
+        ...(type === 'fault' && (original.untilFixed || original.type === 'fire') ? { untilFixed: true } : {}),
+        ...details(d),
+        edits: [...(original.edits ?? []), edit],
+      };
+    }
     await setDoc(doc(db, 'firePanelEvents', original.id), updated);
-    setForm(null);
+    setDrawer(null);
+    toast({ title: coverOnly ? 'Cover recorded' : 'Changes saved', description: changes.length === 1 ? changes[0] : `${changes.length} changes, kept in the entry's history.` });
+  };
+
+  const endEventMode = async () => {
+    const ev = state.activeEvent;
+    if (!user || !teamId || !ev) return;
+    setEnding(true);
+    try {
+      const id = genId();
+      await setDoc(doc(db, 'firePanelEvents', id), { id, ...base(), type: 'eventEnd', at: Date.now(), points: 0, ends: ev.id, ...(ev.zone ? { zone: ev.zone } : {}) } as FirePanelEvent);
+      toast({ title: 'Back to normal mode', description: ev.eventName ? `${ev.eventName} event mode ended.` : undefined });
+    } catch (err) {
+      console.error('Could not end event mode:', err);
+      toast({ title: 'Could not end event mode', variant: 'destructive' });
+    } finally {
+      setEnding(false);
+    }
   };
 
   const remove = async (e: FirePanelEvent) => {
-    if (confirmDelete !== e.id) {
-      setConfirmDelete(e.id);
-      return;
-    }
-    setConfirmDelete(null);
     try {
       await deleteDoc(doc(db, 'firePanelEvents', e.id));
+      toast({ title: 'Entry removed' });
     } catch (err) {
       console.error('Could not remove fire panel report:', err);
+      toast({ title: 'Could not remove that entry', variant: 'destructive' });
     }
   };
 
-  const shell = (body: React.ReactNode) => (
-    <main className="min-h-[calc(100vh-var(--chrome-h))] bg-invictus-base font-sans text-ink">{body}</main>
-  );
-
   if (!profileLoading && !pageEnabled) {
-    return shell(
-      <div className="flex min-h-[60vh] items-center justify-center px-4 text-center">
-        <p className="max-w-md text-sm text-ink-dim">The Fire Panel isn&apos;t enabled for your team.</p>
-      </div>
+    return (
+      <PageShell>
+        <div className="flex min-h-[60vh] items-center justify-center px-4 text-center">
+          <p className="max-w-md text-sm text-cv-muted">The Fire Panel isn&apos;t enabled for your team.</p>
+        </div>
+      </PageShell>
     );
   }
 
-  const filtered = filterLog(log, range, filter, now);
+  // ---- Derived figures ----
+  const inPeriod = filterLog(log, range, 'all', now);
+  const filtered = filter === 'all' ? inPeriod : filterLog(inPeriod, 'all', filter, now);
   const rangeLabel = LOG_RANGES.find((r) => r.key === range)?.label ?? 'All time';
-  const kindLabel = filter === 'all' ? 'All kinds' : `${EVENT_LABEL[filter]}s only`;
 
-  // Exports take exactly what the log is showing: the chosen period and kind.
+  const weekAgo = history[0]?.health ?? state.health;
+  const fires7d = events.filter((e) => e.type === 'fire' && e.at <= now && e.at > now - 7 * 864e5).sort((a, b) => b.at - a.at);
+  const dis = state.openDisablements;
+  const uncovered = dis.filter((d) => !d.coverMeasures?.length).length;
+  const faults = state.openFaults;
+  const faultName = (f: FirePanelEvent) => f.zone || f.note?.split(/[.\n]/)[0] || 'Fault';
+
+  const thisWeek = weekStart(now);
+  const tests = events.filter((e) => e.type === 'test' && e.at <= now).sort((a, b) => b.at - a.at);
+  const weekTest = tests.find((e) => e.at >= thisWeek);
+  const lastTest = tests[0];
+
+  const projection = (() => {
+    if (!state.clearAt) return null;
+    const health = panelStateAt(events, state.clearAt).health;
+    return health !== state.health ? { at: state.clearAt, health } : null;
+  })();
+
+  const sharedCause = (() => {
+    if (dis.length < 2) return null;
+    for (const c of CAUSES) {
+      const hit = dis.filter((d) => c.re.test(d.note ?? ''));
+      if (hit.length >= 2) {
+        const zones = hit.map((d) => d.zone || 'unnamed zone');
+        return `Same cause on ${hit.length === 2 ? 'both' : `${hit.length} of them`} — ${c.label}. Worth one contractor visit for ${
+          zones.length === 2 ? `both zones` : `all ${zones.length} zones`
+        }.`;
+      }
+    }
+    return null;
+  })();
+
+  // Header status, worst first.
+  const statusTag = state.fireActive ? (
+    <StatusTag tone="off" dot>
+      Fire
+    </StatusTag>
+  ) : faults.length || dis.length ? (
+    <StatusTag tone="flt" dot>
+      {[faults.length ? (faults.length === 1 ? 'Fault' : `${faults.length} faults`) : null, dis.length ? plural(dis.length, 'disablement') : null].filter(Boolean).join(' · ')}
+    </StatusTag>
+  ) : (
+    <StatusTag tone="ok" dot>
+      Normal
+    </StatusTag>
+  );
+
+  const toRow = (l: LogEntry): ActivityRow => {
+    if (l.kind === 'cleared') {
+      const f = l.run.filter((e) => e.type === 'fire').length;
+      const t = l.run.filter((e) => e.type === 'fault').length;
+      const what = [f && plural(f, 'fire'), t && plural(t, 'fault')].filter(Boolean).join(' and ');
+      return {
+        key: `cleared-${l.at}`,
+        at: l.at,
+        tone: 'ok',
+        typeLabel: '24 hours clear',
+        place: WHOLE_PANEL,
+        note: `Health restored: ${what} no longer counted.`,
+        by: 'Automatic',
+        before: l.before,
+        after: l.after,
+      };
+    }
+    const e = l.event;
+    const target = e.type === 'enable' ? events.find((d) => d.id === e.enables) : e.type === 'fixed' ? events.find((d) => d.id === e.fixes) : undefined;
+    const meta = [...fireDetails(e), ...(e.type === 'fault' && !e.untilFixed ? ['Cleared after 24h (old rule)'] : [])];
+    return {
+      key: e.id,
+      at: e.at,
+      tone: KIND_TONE[e.type],
+      typeLabel: EVENT_LABEL[e.type],
+      place: e.zone || target?.zone || (e.type === 'event' || e.type === 'eventEnd' || e.type === 'test' ? WHOLE_PANEL : 'No zone given'),
+      meta: meta.join(' · ') || undefined,
+      note: e.note,
+      edits: e.edits,
+      by: e.createdByName,
+      loggedAt: e.createdAt - e.at > 10 * 60_000 ? e.createdAt : undefined,
+      before: l.before,
+      after: l.after,
+      onEdit: canEditEvent(e, user?.uid, isCommander, canLog) ? () => openDrawer({ kind: 'edit', event: e }) : undefined,
+      onDelete: canDeleteEvent(e, user?.uid, isCommander, now) ? () => remove(e) : undefined,
+      deleteTitle: isCommander ? 'Remove entry' : 'Take this back (for 15 minutes after logging)',
+    };
+  };
+
   const runExport = async (kind: 'xlsx' | 'pdf') => {
     setExporting(kind);
     try {
       const mod = await import('@/lib/healthLogExport');
       const rows = logRows(filtered);
       const n = (k: string) => rows.filter((r) => r.kind === k).length;
-      const plural = (c: number, w: string) => `${c} ${w}${c === 1 ? '' : 's'}`;
-      const meta = {
-        title: 'Fire panel log',
+      await mod[kind === 'xlsx' ? 'exportLogXlsx' : 'exportLogPdf'](rows, {
+        title: 'Fire panel activity log',
         fileSlug: 'fire-panel-log',
+        placeLabel: 'Zone',
         teamName: team?.name ?? 'INVICTUS',
         rangeLabel,
-        kindLabel,
+        kindLabel: filter === 'all' ? 'All kinds' : `${CHIPS.find((c) => c.id === filter)?.label} only`,
         healthNow: state.health,
         summary:
-          `${plural(n('Fire'), 'fire')}, ${plural(n('Fault'), 'fault')}, ${plural(n('Disablement'), 'disablement')}, ` +
-          `${plural(n('Enable'), 'enable')} in this period. Scoring: fire -${HIT.fire}%, fault -${HIT.fault}%, disablement -${HIT.disablement}%.`,
-        alertKinds: ['Fire'],
+          `${plural(n('Fire'), 'fire')}, ${plural(n('Fault'), 'fault')}, ${plural(n('Disablement'), 'disablement')}, ${plural(n('Re-enabled'), 're-enable')}, ` +
+          `${plural(n('Weekly test'), 'weekly test')} in this period. ` +
+          `Scoring: fire -${HIT.fire}% until 24 hours pass with no new fire; fault -${HIT.fault}% until fixed; disablement -${HIT.disablement}% until re-enabled.`,
+        alertKinds: ['Fire', 'Disablement'],
         generatedAt: new Date(),
-      };
-      if (kind === 'xlsx') await mod.exportLogXlsx(rows, meta);
-      else await mod.exportLogPdf(rows, meta);
+      });
     } catch (err) {
       console.error('Fire panel export failed:', err);
+      toast({ title: 'Export failed', variant: 'destructive' });
     } finally {
       setExporting(null);
     }
   };
-  const recent = log.filter((l): l is Extract<LogEntry, { kind: 'event' }> => l.kind === 'event').slice(0, 5);
-  const fires = state.activeIncidents.filter((e) => e.type === 'fire').length;
-  const faults = state.activeIncidents.filter((e) => e.type === 'fault').length;
-  const incidentLoss = state.activeIncidents.reduce((n, e) => n + pointsFor(e), 0);
 
-  return shell(
-    <div className="mx-auto max-w-[1180px] px-9 py-[30px] max-md:px-4 max-md:py-5">
-      {/* Header */}
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[30px] font-semibold leading-tight text-ink max-md:text-[24px]">Fire panel</h1>
-          <p className="mt-1 max-w-2xl text-[15px] text-ink-dim max-sm:text-[13px]">
-            Log anything that changes on the panel. Each report goes in the log and moves the panel&apos;s health.
-          </p>
-        </div>
-        {canLog && (
-          <button
-            onClick={() => setForm({ type: 'fault' })}
-            className="flex items-center gap-2 rounded-[10px] bg-ink px-5 py-2.5 text-sm font-semibold text-white transition-opacity hover:opacity-90"
-          >
-            <Plus className="h-4 w-4" /> Log a change
-          </button>
-        )}
-      </div>
-
-      {loadError && <p className="mb-4 rounded-xl bg-danger-tint px-4 py-3 text-sm text-danger-deep">{loadError}</p>}
-
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-        {/* The panel */}
-        <section className="flex flex-col items-center gap-6 rounded-2xl bg-card px-6 pb-8 pt-6 max-md:px-4 max-sm:gap-4 max-sm:px-3 max-sm:pb-5 max-sm:pt-4 xl:justify-center">
-          {!loaded && teamId ? (
-            <div className="flex h-[480px] items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-ink-dim" />
-            </div>
-          ) : (
+  return (
+    <PageShell>
+      <PageBody>
+        <PageHeader
+          crumbs={['Estates', 'Fire safety']}
+          title="Fire panel"
+          status={
             <>
-              <FirePanelArt
-                health={state.health}
-                fireActive={state.fireActive}
-                faultActive={state.faultActive}
-                disabledCount={state.openDisablements.length}
-                canLog={canLog}
-                onPress={(type) => setForm({ type })}
-              />
-              <div className="flex w-full flex-col items-center gap-2">
-                <HealthBar health={state.health} />
-                <p className="text-sm text-ink-dim">
-                  <span className="text-[22px] font-semibold tabular-nums text-ink max-sm:text-[18px]">{state.health}%</span>{' '}
-                  <span className="ml-1 rounded-full px-2.5 py-1 text-xs font-semibold" style={{ background: BAND_COLOUR[band].screen, color: BAND_COLOUR[band].ink }}>
-                    {BAND_LABEL[band]}
-                  </span>
-                </p>
-              </div>
+              {statusTag}
+              {state.activeEvent && (
+                <StatusTag tone="chk">Event mode{state.activeEvent.eventName ? ` · ${state.activeEvent.eventName}` : ''}</StatusTag>
+              )}
+              {loadError ? (
+                <span>Not connected</span>
+              ) : (
+                <span>
+                  {state.fireActive ? 'Fire condition in the last 24 hours' : 'No fire condition'} · updated <span className="font-mono">{updatedAt ? hhmm(updatedAt) : '--:--'}</span>
+                </span>
+              )}
             </>
-          )}
-        </section>
-
-        <div className="flex flex-col gap-4">
-          {/* What's pulling it down */}
-          <section className="rounded-2xl bg-card px-[26px] py-[22px] max-md:px-4">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-[19px] font-semibold text-ink">Health</h2>
-              <span className="text-xs text-ink-dim">Last 7 days</span>
-            </div>
-            <div className="mt-2">
-              <Sparkline points={history} />
-            </div>
-
-            {state.activeIncidents.length === 0 && state.openDisablements.length === 0 ? (
-              <div className="mt-3 flex items-center gap-3 rounded-xl bg-ok-tint px-4 py-3">
-                <ShieldCheck className="h-5 w-5 shrink-0 text-ok-deep" />
-                <p className="text-sm text-ok-darker">Nothing is pulling the health down. The panel is at full strength.</p>
-              </div>
-            ) : (
-              <div className="mt-3 space-y-2">
-                {state.activeIncidents.length > 0 && state.clearAt && (
-                  <div className="rounded-xl border border-line px-4 py-3">
-                    <div className="flex items-start gap-3">
-                      <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${TYPE_TINT[state.fireActive ? 'fire' : 'fault']}`}>
-                        {state.fireActive ? <Flame className="h-4 w-4" /> : <Wrench className="h-4 w-4" />}
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[15px] font-medium text-ink">
-                          {[fires && `${fires} fire${fires === 1 ? '' : 's'}`, faults && `${faults} fault${faults === 1 ? '' : 's'}`]
-                            .filter(Boolean)
-                            .join(' and ')}{' '}
-                          in the last 24 hours
-                        </p>
-                        <p className="mt-0.5 flex items-start gap-1.5 text-[13px] text-ink-dim">
-                          <Timer className="mt-[3px] h-3.5 w-3.5 shrink-0" />
-                          Back in {formatRemaining(state.clearAt - now)} ({stamp(state.clearAt)}) if nothing else happens
-                        </p>
-                      </div>
-                      <span className="shrink-0 text-sm font-semibold text-danger-deep">−{incidentLoss}%</span>
-                    </div>
-                  </div>
+          }
+          actions={
+            canLog && (
+              <>
+                {state.activeEvent && (
+                  <button onClick={endEventMode} disabled={ending} className={btnSecondary}>
+                    {ending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />} End event mode
+                  </button>
                 )}
+                <button onClick={() => openDrawer({ kind: 'log', initial: 'test' })} className={btnSecondary}>
+                  <ClipboardCheck className="h-4 w-4" aria-hidden /> Log weekly test
+                </button>
+                <button onClick={() => openDrawer({ kind: 'log' })} className={btnPrimary}>
+                  <Plus className="h-4 w-4" aria-hidden /> Log a change
+                </button>
+              </>
+            )
+          }
+        />
 
-                {state.openDisablements.map((d) => (
-                  <div key={d.id} className="flex items-center gap-3 rounded-xl border border-line px-4 py-3">
-                    <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${TYPE_TINT.disablement}`}>
-                      <Ban className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="break-words text-[15px] font-medium text-ink">{d.zone || 'Unnamed zone'} disabled</p>
-                      <p className="text-[13px] text-ink-dim">
-                        Since {stamp(d.at)} · {d.createdByName}
-                        <span className="font-semibold text-danger-deep sm:hidden"> · −{pointsFor(d)}%</span>
-                      </p>
+        {loadError && <p className="rounded-[12px] bg-cv-off-bg px-4 py-3 text-sm text-cv-off-fg">{loadError}</p>}
+
+        {!loaded && teamId ? (
+          <div className="flex h-[420px] items-center justify-center">
+            <Loader2 className="h-6 w-6 animate-spin text-cv-muted" />
+          </div>
+        ) : (
+          <>
+            <KpiStrip label="Panel summary" min={200}>
+              <KpiTile
+                wide
+                label="Panel health"
+                value={`${state.health}%`}
+                badge={
+                  <StatusTag tone={BAND_TONE[band]} round>
+                    {BAND_LABEL[band]}
+                  </StatusTag>
+                }
+                extra={<HealthBarLine health={state.health} />}
+                foot={weekMoveText(state.health - weekAgo)}
+              />
+              <KpiTile
+                label="Fire events"
+                dot="off"
+                value={fires7d.length}
+                foot={fires7d.length ? <>Last <span className="font-mono text-cv-text">{stamp(fires7d[0].at)}</span></> : 'None in the last 7 days'}
+              />
+              <KpiTile
+                label="Disablements"
+                dot="dis"
+                value={dis.length}
+                foot={
+                  dis.length ? (
+                    <>
+                      Longest <span className="font-mono text-cv-text">{formatSpan(now - dis[0].at)}</span> · {uncovered ? `${uncovered} no cover logged` : 'all covered'}
+                    </>
+                  ) : (
+                    'Full detection'
+                  )
+                }
+              />
+              <KpiTile
+                label="Open faults"
+                dot="flt"
+                value={faults.length}
+                foot={<span className="block truncate">{faults.length === 1 ? faultName(faults[0].fault) : faults.length ? `${faults.length} open` : 'None open'}</span>}
+              />
+              <KpiTile label="Power" mono={false} value="Not tracked" valueClass="!text-[24px] text-cv-muted" foot="The panel's power isn't reported to INVICTUS" />
+            </KpiStrip>
+
+            <TwoColumns
+              left={
+                <>
+                  <ItemsCard
+                    id="dis-h"
+                    title="Active disablements"
+                    count={dis.length}
+                    aside="Areas without detection — each needs cover in place"
+                    empty={dis.length === 0 ? 'No disablements. Full detection coverage.' : null}
+                    footer={
+                      sharedCause && (
+                        <div className="flex items-center gap-2.5 border-t border-cv-divider bg-cv-subtle px-5 py-3 text-[13px] text-cv-text-2">
+                          <Info className="h-4 w-4 shrink-0 text-cv-muted" aria-hidden />
+                          {sharedCause}
+                        </div>
+                      )
+                    }
+                  >
+                    <ItemsTable
+                      minWidth={760}
+                      head={
+                        <>
+                          <th className={`${th} pl-5`}>Zone / devices</th>
+                          <th className={th}>Disabled for</th>
+                          <th className={th}>Reason</th>
+                          <th className={th}>Cover in place</th>
+                          <th className={`${th} text-right`}>Impact</th>
+                          <th className={`${th} relative pr-5`}>
+                            <span className="sr-only">Actions</span>
+                          </th>
+                        </>
+                      }
+                    >
+                      {dis.map((d) => (
+                        <tr key={d.id} className="border-t border-cv-divider align-top">
+                          <td className="py-4 pl-5 pr-3">
+                            <div className="font-[600]">{d.zone || 'Unnamed zone'}</div>
+                            {d.disablementScope && <div className="mt-0.5 text-[12px] text-cv-muted">{SCOPE_SHORT[d.disablementScope]}</div>}
+                            {d.authorisedBy && <div className="mt-0.5 text-[12px] text-cv-muted">Authorised by {d.authorisedBy}</div>}
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-4">
+                            <div className="font-mono font-[500]">{formatSpan(now - d.at)}</div>
+                            <div className="mt-0.5 text-[12px] text-cv-muted">{stamp(d.at)}</div>
+                            {d.plannedReenableAt && (
+                              <div className={`mt-0.5 text-[12px] ${d.plannedReenableAt < now ? 'font-[600] text-cv-off-fg' : 'text-cv-muted'}`}>
+                                {d.plannedReenableAt < now ? 'Overdue: ' : 'Until '}
+                                {stamp(d.plannedReenableAt)}
+                              </div>
+                            )}
+                          </td>
+                          <td className="max-w-[240px] px-3 py-4 text-cv-text-2">{d.note || <span className="text-cv-muted">—</span>}</td>
+                          <td className="px-3 py-4">
+                            {d.coverMeasures?.length ? (
+                              <div className="flex flex-wrap gap-1.5">
+                                {d.coverMeasures.map((c) => (
+                                  <span key={c} className="whitespace-nowrap rounded-full bg-cv-pill px-2 py-0.5 text-[12px] font-[500]">
+                                    {coverLabel(c)}
+                                  </span>
+                                ))}
+                                {canLog && (
+                                  <button onClick={() => openDrawer({ kind: 'cover', event: d })} aria-label={`Change cover for ${d.zone}`} className="text-[12px] text-cv-muted underline">
+                                    Change
+                                  </button>
+                                )}
+                              </div>
+                            ) : canLog ? (
+                              <button
+                                onClick={() => openDrawer({ kind: 'cover', event: d })}
+                                className="h-8 whitespace-nowrap rounded-[6px] border border-dashed border-cv-dis-dash bg-cv-dis-box px-2.5 text-[12px] font-[600] text-cv-dis-fg"
+                              >
+                                + Record cover
+                              </button>
+                            ) : (
+                              <span className="text-[12px] font-[600] text-cv-dis-fg">None recorded</span>
+                            )}
+                          </td>
+                          <td className="px-3 py-4 text-right font-mono font-[500] text-cv-off-fg">−{HIT.disablement}</td>
+                          <td className="py-3 pl-3 pr-5 text-right">
+                            {canLog && (
+                              <button onClick={() => openDrawer({ kind: 'log', initial: 'enable', enables: d.id })} className={`${btnSmall} ml-auto`}>
+                                Re-enable
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </ItemsTable>
+                  </ItemsCard>
+
+                  <ItemsCard id="flt-h" title="Open faults" count={faults.length} empty={faults.length === 0 ? 'No open faults.' : null}>
+                    {faults.map(({ fault: f, updates, expiresAt }, i) => {
+                      const latest = updates[updates.length - 1];
+                      return (
+                        <div key={f.id} className={`flex flex-wrap items-start gap-4 px-5 py-[18px] ${i ? 'border-t border-cv-divider' : ''}`}>
+                          <div className="flex min-w-0 flex-[1_1_320px] flex-col gap-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-[600]">{f.zone || 'Fault'}</span>
+                              <StatusTag tone="flt">Fault</StatusTag>
+                            </div>
+                            {f.note && <div className="text-[14px] text-cv-text-2">{f.note}</div>}
+                            {latest && (
+                              <div className="text-[13px] text-cv-text-2">
+                                <span className="font-[600]">Update {hhmm(latest.at)}:</span> {latest.note}
+                              </div>
+                            )}
+                            <div className="text-[12px] text-cv-muted">
+                              Open <span className="font-mono text-cv-text">{formatSpan(now - f.at)}</span> · since {stamp(f.at)} · {f.createdByName} · health −{HIT.fault}{' '}
+                              {expiresAt ? `until ${stamp(expiresAt)}` : 'until fixed'}
+                            </div>
+                          </div>
+                          {canLog && (
+                            <div className="flex gap-2">
+                              <button onClick={() => openDrawer({ kind: 'update', fault: f })} className={btnSmall}>
+                                Add update
+                              </button>
+                              <button onClick={() => openDrawer({ kind: 'fix', fault: f })} className={btnSmall}>
+                                Mark fixed
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </ItemsCard>
+                </>
+              }
+              right={
+                <>
+                  <CheckCard
+                    id="test-h"
+                    title="Weekly alarm test"
+                    tag={
+                      weekTest ? (
+                        weekTest.testResult === 'fail' ? (
+                          <StatusTag tone="off">Failed</StatusTag>
+                        ) : (
+                          <StatusTag tone="ok">Done</StatusTag>
+                        )
+                      ) : (
+                        <StatusTag tone="flt">Not logged</StatusTag>
+                      )
+                    }
+                  >
+                    <p className="m-0 text-[14px] leading-5 text-cv-text-2">Test one manual call point, rotating through them each week, and log which one.</p>
+                    <div className="grid grid-cols-2 gap-2 text-[12px]">
+                      <div className="rounded-[8px] border border-cv-divider bg-cv-subtle p-2.5">
+                        <div className="text-cv-muted">Last test</div>
+                        <div className="mt-0.5 font-[600]">{lastTest ? stamp(lastTest.at) : 'None yet'}</div>
+                      </div>
+                      <div className="rounded-[8px] border border-cv-divider bg-cv-subtle p-2.5">
+                        <div className="text-cv-muted">Last call point</div>
+                        <div className="mt-0.5 font-mono font-[600]">{lastTest?.callPointRef ?? '—'}</div>
+                      </div>
                     </div>
-                    <span className="shrink-0 text-sm font-semibold text-danger-deep max-sm:hidden">−{pointsFor(d)}%</span>
                     {canLog && (
-                      <button
-                        onClick={() => setForm({ type: 'enable', enables: d.id })}
-                        className="shrink-0 rounded-lg border border-line px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:border-ink"
-                      >
-                        Enable
+                      <button onClick={() => openDrawer({ kind: 'log', initial: 'test' })} className={weekTest ? btnSecondary : btnPrimary}>
+                        Log weekly test
                       </button>
                     )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+                  </CheckCard>
 
-          {/* Recent reports */}
-          <section className="rounded-2xl bg-card px-[26px] py-[22px] max-md:px-4">
-            <h2 className="text-[19px] font-semibold text-ink">Recent reports</h2>
-            {recent.length === 0 ? (
-              <p className="py-6 text-center text-sm text-ink-dim">Nothing logged yet. Press a button on the panel to log the first change.</p>
-            ) : (
-              <div className="-mx-[26px] -mb-[22px] mt-2 max-md:-mx-4">
-                {recent.map(({ event: e }, i) => {
-                  const Icon = TYPE_ICON[e.type];
-                  return (
-                    <div key={e.id} className={`flex items-start gap-3 px-[26px] py-3.5 max-md:px-4 ${i > 0 ? 'border-t border-line-row' : ''}`}>
-                      <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${TYPE_TINT[e.type]}`}>
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-[15px] font-medium text-ink">{eventTitle(e)}</p>
-                        <p className="text-[13px] text-ink-dim">
-                          {e.createdByName} · {ago(e.at, now)}
-                        </p>
-                        {e.note && <p className="mt-1 line-clamp-2 text-sm text-ink-muted">{e.note}</p>}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-        </div>
-      </div>
-
-      {/* The full log */}
-      <section className="mt-4 rounded-2xl bg-card px-[26px] py-[22px] max-md:px-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-[19px] font-semibold text-ink">Log</h2>
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => runExport('xlsx')}
-              disabled={!!exporting || filtered.length === 0}
-              title={filtered.length === 0 ? 'Nothing in this view to export' : `Download ${rangeLabel.toLowerCase()} as an Excel sheet`}
-              className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {exporting === 'xlsx' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5" />}
-              Excel
-            </button>
-            <button
-              onClick={() => runExport('pdf')}
-              disabled={!!exporting || filtered.length === 0}
-              title={filtered.length === 0 ? 'Nothing in this view to export' : `Download ${rangeLabel.toLowerCase()} as a PDF`}
-              className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-1.5 text-[13px] font-medium text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {exporting === 'pdf' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileText className="h-3.5 w-3.5" />}
-              PDF
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button className="flex items-center gap-1.5 rounded-full border border-line bg-card px-3 py-1 text-[13px] font-medium text-ink transition-colors hover:border-ink data-[state=open]:border-ink">
-                <span className="text-ink-dim">View:</span> {rangeLabel}
-                <ChevronDown className="h-3.5 w-3.5 text-ink-dim" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-48">
-              <DropdownMenuLabel className="text-xs font-medium text-muted-foreground">Show the log for</DropdownMenuLabel>
-              <DropdownMenuRadioGroup
-                value={range}
-                onValueChange={(v) => {
-                  setRange(v as LogRange);
-                  setShown(40);
-                }}
-              >
-                {LOG_RANGES.map((r) => (
-                  <DropdownMenuRadioItem key={r.key} value={r.key} className="cursor-pointer">
-                    {r.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <span aria-hidden className="mx-0.5 h-4 w-px bg-line" />
-          <div className="flex flex-wrap gap-1.5">
-            {(['all', 'fire', 'fault', 'disablement', 'enable'] as LogTypeFilter[]).map((f) => (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                className={`rounded-full px-3 py-1 text-[13px] font-medium transition-colors ${
-                  filter === f ? 'bg-ink text-white' : 'bg-line-fill text-ink-muted hover:text-ink'
-                }`}
-              >
-                {f === 'all' ? 'All' : EVENT_LABEL[f]}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {filtered.length === 0 ? (
-          <p className="py-8 text-center text-sm text-ink-dim">
-            {log.length === 0
-              ? 'The log is empty.'
-              : range === 'all'
-                ? 'Nothing of that kind in the log.'
-                : `Nothing ${filter === 'all' ? '' : `of that kind `}logged in the ${rangeLabel.toLowerCase()}.`}
-          </p>
-        ) : (
-          <div className="-mx-[26px] -mb-[22px] mt-3 max-md:-mx-4">
-            {filtered.slice(0, shown).map((l, i) => {
-              const row = `flex items-start gap-3 px-[26px] py-3.5 max-md:px-4 ${i > 0 ? 'border-t border-line-row' : ''}`;
-              if (l.kind === 'cleared') {
-                const f = l.run.filter((e) => e.type === 'fire').length;
-                const t = l.run.filter((e) => e.type === 'fault').length;
-                return (
-                  <div key={`clr-${l.at}`} className={row}>
-                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ok-tint text-ok-deep">
-                      <ShieldCheck className="h-4 w-4" />
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[15px] font-medium text-ink">24 hours clear: health restored</p>
-                      <p className="text-[13px] text-ink-dim">
-                        {stamp(l.at)} · {[f && `${f} fire${f === 1 ? '' : 's'}`, t && `${t} fault${t === 1 ? '' : 's'}`].filter(Boolean).join(' and ')} no longer counted
-                      </p>
-                      <div className="mt-1.5 sm:hidden">
-                        <Delta before={l.before} after={l.after} />
-                      </div>
-                    </div>
-                    <div className="max-sm:hidden">
-                      <Delta before={l.before} after={l.after} />
-                    </div>
-                  </div>
-                );
+                  <SideCard id="trend-h" title="Health, last 7 days" aside={`${weekAgo} → ${state.health}`}>
+                    <HealthTrendChart points={history} projection={projection} />
+                  </SideCard>
+                </>
               }
-              const e = l.event;
-              const Icon = TYPE_ICON[e.type];
-              const deletable = canDeleteEvent(e, user?.uid, isCommander, now);
-              const editable = canEditEvent(e, user?.uid, isCommander, canLog);
-              return (
-                <div key={e.id} className={row}>
-                  <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${TYPE_TINT[e.type]}`}>
-                    <Icon className="h-4 w-4" />
-                  </span>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-[15px] font-medium text-ink">{eventTitle(e)}</p>
-                    <p className="text-[13px] text-ink-dim">
-                      {stamp(e.at)} · {e.createdByName}
-                      {e.createdAt - e.at > 10 * 60_000 && <> · logged {stamp(e.createdAt)}</>}
-                    </p>
-                    {e.note && <p className="mt-1 whitespace-pre-wrap text-sm text-ink-muted">{e.note}</p>}
-                    <EditHistory edits={e.edits} />
-                    <div className="mt-1.5 sm:hidden">
-                      <Delta before={l.before} after={l.after} />
-                    </div>
-                  </div>
-                  <div className="max-sm:hidden">
-                    <Delta before={l.before} after={l.after} />
-                  </div>
-                  {editable && (
-                    <button
-                      onClick={() => setForm({ type: e.type, editing: e })}
-                      title="Edit this report"
-                      aria-label={`Edit ${eventTitle(e)}`}
-                      className="shrink-0 rounded-lg p-1.5 text-ink-placeholder transition-colors hover:bg-ink/[0.05] hover:text-ink"
-                    >
-                      <Pencil className="h-4 w-4" />
-                    </button>
-                  )}
-                  {deletable && (
-                    <button
-                      onClick={() => remove(e)}
-                      onMouseLeave={() => setConfirmDelete((c) => (c === e.id ? null : c))}
-                      title={confirmDelete === e.id ? 'Click again to remove' : isCommander ? 'Remove this report' : 'Take this back (for 15 minutes after logging)'}
-                      aria-label={`Remove ${eventTitle(e)}`}
-                      className={`shrink-0 rounded-lg p-1.5 transition-colors ${
-                        confirmDelete === e.id ? 'bg-danger text-white' : 'text-ink-placeholder hover:bg-danger-tint hover:text-danger'
-                      }`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-            {filtered.length > shown && (
-              <div className="border-t border-line-row px-[26px] py-3 text-center max-md:px-4">
-                <button onClick={() => setShown((s) => s + 40)} className="text-sm font-medium text-ink hover:underline">
-                  Show older
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
+            />
 
-      {form && (
-        <ReportForm
-          initialType={form.type}
-          initialEnables={form.enables}
-          editing={form.editing}
-          events={events}
-          now={Date.now()}
-          onClose={() => setForm(null)}
-          onSave={(draft) => (form.editing ? saveEdit(form.editing, draft) : save(draft))}
-        />
-      )}
-    </div>
+            <ActivityLog
+              placeLabel="Zone"
+              range={range}
+              onRange={setRange}
+              chips={CHIPS.map((c) => ({ ...c, count: c.id === 'all' ? inPeriod.length : filterLog(inPeriod, 'all', c.id, now).length }))}
+              filter={filter}
+              onFilter={setFilter}
+              rows={filtered.map(toRow)}
+              totalEver={log.length}
+              onExport={runExport}
+              exporting={exporting}
+            />
+          </>
+        )}
+
+        {drawer && (
+          <FireReportDrawer
+            key={drawerKey}
+            mode={drawer}
+            events={events}
+            now={Date.now()}
+            onClose={() => setDrawer(null)}
+            onSave={(d) => (drawer.kind === 'edit' || drawer.kind === 'cover' ? saveEdit(drawer.event, d) : save(d))}
+          />
+        )}
+      </PageBody>
+    </PageShell>
   );
 }

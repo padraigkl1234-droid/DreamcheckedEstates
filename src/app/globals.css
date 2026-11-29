@@ -210,38 +210,5 @@
 :root[data-theme='light'] h1 { letter-spacing: -0.02em; }
 
 /* --- Fire panel illustration ----------------------------------------------- */
-/* Its little bits of life: the face blinks, a lit LED flashes, the sounder
-   rattles while a fire is live. All of it stops under reduced motion (see the
-   prefers-reduced-motion block above). */
-@keyframes fp-blink {
-  0%, 92%, 100% { transform: scaleY(1); }
-  95% { transform: scaleY(0.1); }
-}
-.fp-blink {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: fp-blink 4.2s ease-in-out infinite;
-}
-@keyframes fp-flash {
-  0%, 49% { opacity: 1; }
-  50%, 100% { opacity: 0.35; }
-}
-.fp-flash { animation: fp-flash 0.9s steps(1, end) infinite; }
-.fp-flash-fast { animation: fp-flash 0.45s steps(1, end) infinite; }
-@keyframes fp-ring {
-  0%, 100% { transform: rotate(0deg); }
-  20% { transform: rotate(-9deg); }
-  40% { transform: rotate(8deg); }
-  60% { transform: rotate(-6deg); }
-  80% { transform: rotate(5deg); }
-}
-.fp-ring {
-  transform-origin: 50% 20%;
-  animation: fp-ring 0.5s ease-in-out infinite;
-}
-@keyframes fp-float {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-3px); }
-}
-.fp-float { animation: fp-float 3.6s ease-in-out infinite; }
+
 

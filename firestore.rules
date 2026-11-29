@@ -222,7 +222,8 @@ service cloud.firestore {
     }
 
     // The Fire Panel (/fire-panel) — a log of what has changed on the site's
-    // fire panel (fires, faults, disablements, enables), from which the
+    // fire panel (fires, faults and their fixes, disablements and re-enables,
+    // event mode, weekly tests), from which the
     // panel's "health" is worked out on the client. Everyone on the team
     // reads it; anyone but a viewer can log to it.
     //
@@ -231,29 +232,68 @@ service cloud.firestore {
     // to the report's own history, which can only grow. Deleting is for the
     // filer within 15 minutes, a commander any time.
     match /firePanelEvents/{id} {
+      // The optional details on an entry, when present, are the right shape,
+      // and the linked entry types say what they're linked to.
+      function fireDetailsOk(d) {
+        return (!('untilFixed' in d) || d.untilFixed is bool) &&
+          (!('fixes' in d) || d.fixes is string) &&
+          (!('updates' in d) || d.updates is string) &&
+          (!('ends' in d) || d.ends is string) &&
+          (!('disablementScope' in d) || d.disablementScope in ['part', 'zone', 'sounders', 'outputs']) &&
+          (!('coverMeasures' in d) || (d.coverMeasures is list && d.coverMeasures.size() <= 6)) &&
+          (!('plannedReenableAt' in d) || d.plannedReenableAt is number) &&
+          (!('authorisedBy' in d) || (d.authorisedBy is string && d.authorisedBy.size() <= 80)) &&
+          (!('outcome' in d) || d.outcome in ['falseEquipment', 'falseHaze', 'falseMalicious', 'real']) &&
+          (!('evacuation' in d) || d.evacuation in ['none', 'zone', 'full']) &&
+          (!('fireServiceAttended' in d) || d.fireServiceAttended is bool) &&
+          (!('eventName' in d) || (d.eventName is string && d.eventName.size() <= 120)) &&
+          (!('eventModeEndsAt' in d) || d.eventModeEndsAt is number) &&
+          (!('callPointRef' in d) || (d.callPointRef is string && d.callPointRef.size() <= 80)) &&
+          (!('testResult' in d) || d.testResult in ['pass', 'fail']) &&
+          (!('contractorNotified' in d) || d.contractorNotified is bool) &&
+          (!('contractorName' in d) || (d.contractorName is string && d.contractorName.size() <= 120)) &&
+          (!('jobReference' in d) || (d.jobReference is string && d.jobReference.size() <= 60)) &&
+          (d.type != 'fixed' || d.fixes is string) &&
+          (d.type != 'faultUpdate' || d.updates is string) &&
+          (d.type != 'eventEnd' || d.ends is string) &&
+          (d.type != 'test' || d.callPointRef is string);
+      }
+      // An edit appends exactly one entry to the history, signed by the
+      // editor, keeping every earlier entry as it was.
+      function fireEditRecorded() {
+        return request.resource.data.edits is list &&
+          request.resource.data.edits.size() == resource.data.get('edits', []).size() + 1 &&
+          request.resource.data.edits.hasAll(resource.data.get('edits', [])) &&
+          request.resource.data.edits[request.resource.data.edits.size() - 1].by == request.auth.uid;
+      }
       allow read: if isMasterAdmin() || inMyTeam(resource.data.teamId);
       allow create: if isMasterAdmin() || (
         inMyTeam(request.resource.data.teamId) &&
         myRank() != 'viewer' &&
         request.resource.data.createdBy == request.auth.uid &&
-        request.resource.data.type in ['fire', 'fault', 'disablement', 'enable'] &&
+        request.resource.data.type in ['fire', 'fault', 'disablement', 'enable', 'fixed', 'faultUpdate', 'event', 'eventEnd', 'test'] &&
         request.resource.data.points is number &&
         request.resource.data.points >= 0 && request.resource.data.points <= 100 &&
         request.resource.data.at is number &&
         // Not dated in the future (a minute's grace for clock drift).
         request.resource.data.at <= request.time.toMillis() + 60000 &&
         (request.resource.data.type != 'disablement' || request.resource.data.zone is string) &&
-        (request.resource.data.type != 'enable' || request.resource.data.enables is string)
+        (request.resource.data.type != 'enable' || request.resource.data.enables is string) &&
+        fireDetailsOk(request.resource.data)
       );
       // An edit, by whoever filed it (not a viewer) or a commander. Only the
-      // report's own details may change, its type only within its family,
-      // and it must add exactly one entry to its edit history, signed by the
-      // editor, keeping every earlier entry as it was.
+      // entry's own details may change, its type only between fire and
+      // fault, and the edit must be recorded in its history.
       allow update: if (
         isMasterAdmin() || isCommanderOf(resource.data.teamId) ||
         (inMyTeam(resource.data.teamId) && resource.data.createdBy == request.auth.uid && myRank() != 'viewer')
       ) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['type', 'zone', 'note', 'at', 'points', 'edits']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'type', 'zone', 'note', 'at', 'points', 'edits', 'untilFixed',
+          'disablementScope', 'coverMeasures', 'plannedReenableAt', 'authorisedBy',
+          'outcome', 'evacuation', 'fireServiceAttended', 'eventName', 'eventModeEndsAt',
+          'callPointRef', 'testResult', 'contractorNotified', 'contractorName', 'jobReference'
+        ]) &&
         (resource.data.type in ['fire', 'fault']
           ? request.resource.data.type in ['fire', 'fault']
           : request.resource.data.type == resource.data.type) &&
@@ -262,10 +302,15 @@ service cloud.firestore {
         request.resource.data.at is number &&
         request.resource.data.at <= request.time.toMillis() + 60000 &&
         (request.resource.data.type != 'disablement' || request.resource.data.zone is string) &&
-        request.resource.data.edits is list &&
-        request.resource.data.edits.size() == resource.data.get('edits', []).size() + 1 &&
-        request.resource.data.edits.hasAll(resource.data.get('edits', [])) &&
-        request.resource.data.edits[request.resource.data.edits.size() - 1].by == request.auth.uid;
+        fireDetailsOk(request.resource.data) &&
+        fireEditRecorded();
+      // Recording the cover on a disablement: anyone on the team but a viewer,
+      // touching nothing else, and recorded in its history like any edit.
+      allow update: if inMyTeam(resource.data.teamId) && myRank() != 'viewer' &&
+        resource.data.type == 'disablement' &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['coverMeasures', 'edits']) &&
+        (!('coverMeasures' in request.resource.data) || (request.resource.data.coverMeasures is list && request.resource.data.coverMeasures.size() <= 6)) &&
+        fireEditRecorded();
       allow delete: if isMasterAdmin() || isCommanderOf(resource.data.teamId) || (
         inMyTeam(resource.data.teamId) &&
         resource.data.createdBy == request.auth.uid &&

@@ -345,15 +345,6 @@ export function knownContractors(events: CctvEvent[]): string[] {
   return [...seen.values()].sort((a, b) => b.at - a.at).map((v) => v.name);
 }
 
-/** A span of time as "45m", "19h 52m" or "2d 4h". */
-export function formatSpan(ms: number): string {
-  const m = Math.max(0, Math.floor(ms / 60_000));
-  if (m < 60) return `${m}m`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ${m % 60}m`;
-  return `${Math.floor(h / 24)}d ${h % 24}h`;
-}
-
 /** Every camera named before, most recent first, for the form's suggestions. */
 export function knownCameras(events: CctvEvent[]): string[] {
   const latest = new Map<string, { name: string; at: number }>();

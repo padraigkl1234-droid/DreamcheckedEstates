@@ -8,10 +8,10 @@
 // uploads), so this stays free of Firestore and Storage.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Camera, ImagePlus, Loader2, X } from 'lucide-react';
-import { SheetOverlay, SheetPortal } from '@/components/ui/sheet';
+import { Camera, ImagePlus, X } from 'lucide-react';
 import { stamp, toLocalInput } from '@/components/healthLog';
+import { ReportDrawerShell, previewText } from '@/components/health/ReportDrawerShell';
+import { ChipMultiSelect, ContractorBox, ToggleCardGroup, field, fieldLabel, textarea, type ToggleOption } from '@/components/health/kit';
 import { MAX_BACKDATE_MS } from '@/lib/firePanel';
 import {
   CCTV_HIT,
@@ -53,21 +53,11 @@ export type DrawerMode = 'fault' | 'check';
 
 type Status = 'down' | 'issue' | 'restored';
 
-const STATUS_CARDS: { id: Status; label: string; hint: string; on: string }[] = [
-  { id: 'down', label: 'Offline', hint: `No picture · −${CCTV_HIT.down}`, on: 'border-[1.5px] border-cv-off-fg bg-cv-off-bg text-cv-off-fg' },
-  { id: 'issue', label: 'Degraded', hint: `Partial · −${CCTV_HIT.issue}`, on: 'border-[1.5px] border-cv-deg-fg bg-cv-deg-bg text-cv-deg-fg' },
-  { id: 'restored', label: 'Restored', hint: 'Back to normal', on: 'border-[1.5px] border-cv-ok-fg bg-cv-ok-bg text-cv-ok-fg' },
-];
-
 /** What a report's status may become when it's edited. A restore is tied to
  *  what it restored, so it stays a restore. */
 const EDITABLE: Record<CctvEventType, Status[]> = { down: ['down', 'issue'], issue: ['down', 'issue'], restored: ['restored'], check: [] };
 
-const field = 'h-11 w-full rounded-[8px] border border-cv-control bg-cv-surface px-3 text-[14px] text-cv-text outline-none transition-colors placeholder:text-cv-muted focus:border-cv-text';
-const label = 'text-[13px] font-[600] text-cv-text';
-
 export function ReportDrawer({
-  open,
   mode,
   editing,
   initialStatus,
@@ -77,7 +67,6 @@ export function ReportDrawer({
   onClose,
   onSave,
 }: {
-  open: boolean;
   mode: DrawerMode;
   editing?: CctvEvent;
   initialStatus?: Status;
@@ -210,326 +199,191 @@ export function ReportDrawer({
   const title = editing ? (isCheck ? 'Edit daily check' : 'Edit camera report') : isCheck ? 'Log the daily check' : 'Report a camera fault';
   const subtitle = editing ? "Your changes are kept in the report's history." : 'Logged to the CCTV log and updates system health.';
   const allowed: Status[] = editing ? EDITABLE[editing.type] : ['down', 'issue', 'restored'];
-
-  let impact: React.ReactNode = '—';
-  if (preview) {
-    impact =
-      preview.before === preview.after ? (
-        openFault && (type === 'down' || type === 'issue') && !editing ? 'no change (already counted)' : 'no change'
-      ) : (
-        `${preview.before}% → ${preview.after}%`
-      );
-  }
+  const statusOptions: ToggleOption<Status>[] = [
+    { id: 'down', label: 'Offline', hint: `No picture · −${CCTV_HIT.down}`, tone: 'off' },
+    { id: 'issue', label: 'Degraded', hint: `Partial · −${CCTV_HIT.issue}`, tone: 'deg' },
+    { id: 'restored', label: 'Restored', hint: 'Back to normal', tone: 'ok' },
+  ].map((o) => {
+    const disabled = !allowed.includes(o.id as Status) || (!editing && o.id === 'restored' && state.cameras.length === 0);
+    return { ...(o as ToggleOption<Status>), disabled, disabledHint: editing ? "Can't change to this" : 'Nothing open' };
+  });
+  const isFault = status === 'down' || status === 'issue';
+  const sameText = openFault && isFault && !editing ? 'no change (already counted)' : 'no change';
 
   return (
-    <DialogPrimitive.Root open={open} onOpenChange={(o) => !o && onClose()}>
-      <SheetPortal>
-        <SheetOverlay className="bg-cv-text/30" />
-        <DialogPrimitive.Content
-          className="fixed inset-y-0 right-0 z-50 flex h-full w-full flex-col border-l border-cv-border bg-cv-surface font-sans text-cv-text transition ease-in-out data-[state=closed]:duration-300 data-[state=open]:duration-500 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:slide-out-to-right data-[state=open]:slide-in-from-right sm:max-w-[560px]"
-          onOpenAutoFocus={(e) => e.preventDefault()}
-        >
-          <div className="flex items-start justify-between gap-4 border-b border-cv-divider px-7 pb-5 pt-6 max-sm:px-4 max-sm:pt-[calc(1rem+env(safe-area-inset-top))]">
-            <div className="flex flex-col gap-1">
-              <DialogPrimitive.Title className="m-0 text-[20px] font-[600] tracking-[-0.01em]">{title}</DialogPrimitive.Title>
-              <DialogPrimitive.Description className="text-[13px] text-cv-muted">{subtitle}</DialogPrimitive.Description>
-            </div>
-            <DialogPrimitive.Close
-              aria-label="Close"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] border border-cv-border bg-cv-surface text-cv-muted hover:text-cv-text"
-            >
-              <X className="h-4 w-4" />
-            </DialogPrimitive.Close>
-          </div>
-
-          <form id="cctv-report" onSubmit={submit} className="flex flex-1 flex-col gap-[22px] overflow-y-auto px-7 py-6 max-sm:px-4">
-            {!isCheck && (
-              <div className="flex flex-col gap-2">
-                <label htmlFor="cctv-cam" className={label}>
-                  Camera
-                </label>
-                {editing?.type === 'restored' ? (
-                  <div className="flex h-11 items-center rounded-[8px] border border-cv-divider bg-cv-subtle px-3 text-[14px]">{editing.camera || 'Unnamed camera'}</div>
-                ) : (
-                  <>
-                    <input
-                      id="cctv-cam"
-                      value={camera}
-                      onChange={(e) => setCamera(e.target.value)}
-                      list="cctv-cam-list"
-                      placeholder="Search or type a camera name"
-                      autoComplete="off"
-                      maxLength={80}
-                      className={field}
-                    />
-                    <datalist id="cctv-cam-list">
-                      {cameras.map((c) => (
-                        <option key={c} value={c} />
-                      ))}
-                    </datalist>
-                  </>
-                )}
-                {!editing && openFault && status !== 'restored' && (
-                  <p className="text-[12px] text-cv-deg-fg">
-                    This camera already has an open fault from {stamp(openFault.since)}. This report will update it.
-                  </p>
-                )}
-                {!editing && status === 'restored' && camera.trim() && !restoreTarget && (
-                  <p className="text-[12px] text-cv-deg-fg">This camera has no open fault to restore.</p>
-                )}
-                {!editing && status === 'restored' && restoreTarget && (
-                  <p className="text-[12px] text-cv-muted">
-                    Clears {restoreTarget.items.length === 1 ? 'its open report' : `its ${restoreTarget.items.length} open reports`}, open since {stamp(restoreTarget.since)}.
-                  </p>
-                )}
-                {editing?.type === 'restored' && restoredItems.length > 0 && (
-                  <p className="text-[12px] text-cv-muted">
-                    Cleared {restoredItems.length} report{restoredItems.length === 1 ? '' : 's'} from {stamp(Math.min(...restoredItems.map((i) => i.at)))}.
-                  </p>
-                )}
-              </div>
-            )}
-
-            {!isCheck && (
-              <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-                <legend className={`${label} mb-2 p-0`}>Status</legend>
-                <div className="grid grid-cols-3 gap-2">
-                  {STATUS_CARDS.map((s) => {
-                    const on = status === s.id;
-                    const disabled = !allowed.includes(s.id) || (!editing && s.id === 'restored' && state.cameras.length === 0);
-                    return (
-                      <button
-                        key={s.id}
-                        type="button"
-                        aria-pressed={on}
-                        disabled={disabled}
-                        onClick={() => setStatus(s.id)}
-                        className={`flex min-h-16 flex-col items-start gap-0.5 rounded-[8px] px-3 py-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
-                          on ? s.on : 'border border-cv-control bg-cv-surface text-cv-text hover:border-cv-muted'
-                        }`}
-                      >
-                        <span className="text-[14px] font-[600]">{s.label}</span>
-                        <span className="text-[12px] opacity-80">{disabled && !on ? (editing ? "Can't change to this" : 'Nothing open') : s.hint}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            )}
-
-            {isCheck && (
-              <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-                <legend className={`${label} mb-2 p-0`}>Result</legend>
-                <div className="grid grid-cols-2 gap-2">
-                  {(
-                    [
-                      { id: 'ok', label: 'All cameras recording', hint: 'Nothing to report', on: 'border-[1.5px] border-cv-ok-fg bg-cv-ok-bg text-cv-ok-fg' },
-                      { id: 'issues', label: 'Issues found', hint: 'Report each one as a fault', on: 'border-[1.5px] border-cv-deg-fg bg-cv-deg-bg text-cv-deg-fg' },
-                    ] as const
-                  ).map((r) => (
-                    <button
-                      key={r.id}
-                      type="button"
-                      aria-pressed={checkResult === r.id}
-                      onClick={() => setCheckResult(r.id)}
-                      className={`flex min-h-16 flex-col items-start gap-0.5 rounded-[8px] px-3 py-2.5 text-left transition-colors ${
-                        checkResult === r.id ? r.on : 'border border-cv-control bg-cv-surface text-cv-text hover:border-cv-muted'
-                      }`}
-                    >
-                      <span className="text-[14px] font-[600]">{r.label}</span>
-                      <span className="text-[12px] opacity-80">{r.hint}</span>
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-            )}
-
-            {(status === 'down' || status === 'issue') && !isCheck && (
-              <fieldset className="m-0 border-0 p-0">
-                <legend className={`${label} mb-2 p-0`}>
-                  What&rsquo;s wrong? <span className="font-[400] text-cv-muted">Pick all that apply</span>
-                </legend>
-                <div className="flex flex-wrap gap-2">
-                  {FAULT_TYPES.map((t) => {
-                    const on = types.includes(t.id);
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => toggleType(t.id)}
-                        className={`h-9 rounded-full px-3 text-[13px] font-[500] transition-colors ${
-                          on ? 'border border-cv-text bg-cv-text text-white' : 'border border-cv-control bg-cv-surface text-cv-text hover:border-cv-muted'
-                        }`}
-                      >
-                        {t.label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </fieldset>
-            )}
-
-            <div className={`grid gap-3 ${status === 'down' || status === 'issue' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
-              <div className="flex flex-col gap-2">
-                <label htmlFor="cctv-when" className={label}>
-                  {isCheck ? 'Checked at' : status === 'restored' ? 'Restored at' : 'First noticed'}
-                </label>
-                <input
-                  id="cctv-when"
-                  type="datetime-local"
-                  value={when}
-                  max={toLocalInput(now)}
-                  min={editing ? undefined : toLocalInput(now - MAX_BACKDATE_MS)}
-                  onChange={(e) => setWhen(e.target.value)}
-                  className={`${field} font-mono`}
-                />
-              </div>
-              {(status === 'down' || status === 'issue') && !isCheck && (
-                <div className="flex flex-col gap-2">
-                  <label htmlFor="cctv-pri" className={label}>
-                    Priority
-                  </label>
-                  <select id="cctv-pri" value={priority} onChange={(e) => setPriority(e.target.value as FaultPriority)} className={field}>
-                    {(Object.keys(PRIORITY_LABEL) as FaultPriority[]).map((p) => (
-                      <option key={p} value={p}>
-                        {PRIORITY_LABEL[p]}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
-            {isCheck && <p className="-mt-3 text-[12px] text-cv-muted">A check counts for the day of this time.</p>}
-
-            <div className="flex flex-col gap-2">
-              <label htmlFor="cctv-note" className={label}>
-                Notes
-              </label>
-              <textarea
-                id="cctv-note"
-                rows={3}
-                value={note}
-                maxLength={600}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder={isCheck ? 'Anything to note from the check' : status === 'restored' ? 'What fixed it' : 'What you can see on the monitor'}
-                className="resize-y rounded-[8px] border border-cv-control bg-cv-surface px-3 py-2.5 text-[14px] leading-5 text-cv-text outline-none placeholder:text-cv-muted focus:border-cv-text"
+    <ReportDrawerShell
+      title={title}
+      subtitle={subtitle}
+      formId="cctv-report"
+      onClose={onClose}
+      onSubmit={submit}
+      preview={previewText(preview, sameText)}
+      saveLabel={editing ? 'Save changes' : isCheck ? 'Log check' : 'Save report'}
+      saving={saving}
+      error={error}
+    >
+      {!isCheck && (
+        <div className="flex flex-col gap-2">
+          <label htmlFor="cctv-cam" className={fieldLabel}>
+            Camera
+          </label>
+          {editing?.type === 'restored' ? (
+            <div className="flex h-11 items-center rounded-[8px] border border-cv-divider bg-cv-subtle px-3 text-[14px]">{editing.camera || 'Unnamed camera'}</div>
+          ) : (
+            <>
+              <input
+                id="cctv-cam"
+                value={camera}
+                onChange={(e) => setCamera(e.target.value)}
+                list="cctv-cam-list"
+                placeholder="Search or type a camera name"
+                autoComplete="off"
+                maxLength={80}
+                className={field}
               />
-            </div>
+              <datalist id="cctv-cam-list">
+                {cameras.map((c) => (
+                  <option key={c} value={c} />
+                ))}
+              </datalist>
+            </>
+          )}
+          {!editing && openFault && status !== 'restored' && (
+            <p className="text-[12px] text-cv-deg-fg">This camera already has an open fault from {stamp(openFault.since)}. This report will update it.</p>
+          )}
+          {!editing && status === 'restored' && camera.trim() && !restoreTarget && <p className="text-[12px] text-cv-deg-fg">This camera has no open fault to restore.</p>}
+          {!editing && status === 'restored' && restoreTarget && (
+            <p className="text-[12px] text-cv-muted">
+              Clears {restoreTarget.items.length === 1 ? 'its open report' : `its ${restoreTarget.items.length} open reports`}, open since {stamp(restoreTarget.since)}.
+            </p>
+          )}
+          {editing?.type === 'restored' && restoredItems.length > 0 && (
+            <p className="text-[12px] text-cv-muted">
+              Cleared {restoredItems.length} report{restoredItems.length === 1 ? '' : 's'} from {stamp(Math.min(...restoredItems.map((i) => i.at)))}.
+            </p>
+          )}
+        </div>
+      )}
 
-            {!isCheck && (
-              <div className="flex flex-col gap-2.5 rounded-[10px] border border-cv-border bg-cv-subtle p-4">
-                <label className="flex min-h-6 items-center gap-2.5 text-[14px] font-[500]">
-                  <input type="checkbox" checked={notified} onChange={(e) => setNotified(e.target.checked)} className="m-0 h-[18px] w-[18px] accent-[#16181D]" />
-                  Contractor notified
-                </label>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="cctv-ctr" className="text-[12px] font-[500] text-cv-muted">
-                      Contractor
-                    </label>
-                    <input
-                      id="cctv-ctr"
-                      value={contractor}
-                      onChange={(e) => setContractor(e.target.value)}
-                      list="cctv-ctr-list"
-                      placeholder="CCTV contractor"
-                      maxLength={120}
-                      className="h-10 rounded-[8px] border border-cv-control bg-cv-surface px-2.5 text-[14px] outline-none placeholder:text-cv-muted focus:border-cv-text"
-                    />
-                    <datalist id="cctv-ctr-list">
-                      {contractors.map((c) => (
-                        <option key={c} value={c} />
-                      ))}
-                    </datalist>
-                  </div>
-                  <div className="flex flex-col gap-1.5">
-                    <label htmlFor="cctv-ref" className="text-[12px] font-[500] text-cv-muted">
-                      Job reference
-                    </label>
-                    <input
-                      id="cctv-ref"
-                      value={jobRef}
-                      onChange={(e) => setJobRef(e.target.value)}
-                      placeholder="Optional"
-                      maxLength={60}
-                      className="h-10 rounded-[8px] border border-cv-control bg-cv-surface px-2.5 font-mono text-[14px] outline-none placeholder:font-sans placeholder:text-cv-muted focus:border-cv-text"
-                    />
-                  </div>
-                </div>
-              </div>
-            )}
+      {!isCheck && <ToggleCardGroup legend="Status" options={statusOptions} value={status} onChange={setStatus} />}
 
-            {!isCheck && (
-              <div className="flex flex-col gap-2">
-                {(kept.length > 0 || files.length > 0) && (
-                  <div className="flex flex-wrap gap-2">
-                    {kept.map((p) => (
-                      <PhotoThumb key={p.path} src={p.url} name={p.name} onRemove={() => setKept((k) => k.filter((x) => x.path !== p.path))} />
-                    ))}
-                    {files.map((f, i) => (
-                      <PhotoThumb key={`${f.name}-${i}`} src={previews[i]} name={f.name} onRemove={() => setFiles((fs) => fs.filter((_, j) => j !== i))} />
-                    ))}
-                  </div>
-                )}
-                {kept.length + files.length < MAX_PHOTOS && (
-                  <label
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={(e) => {
-                      e.preventDefault();
-                      addFiles(e.dataTransfer.files);
-                    }}
-                    className="relative flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-cv-dashed p-[18px] text-center text-[13px] text-cv-muted transition-colors hover:border-cv-muted focus-within:border-cv-text"
-                  >
-                    {kept.length + files.length ? <ImagePlus className="h-5 w-5" aria-hidden /> : <Camera className="h-5 w-5" aria-hidden />}
-                    <span>
-                      <span className="font-[600] text-cv-text">Add a still or photo</span> — monitor screenshot, damage, obstruction
-                    </span>
-                    <input
-                      ref={fileInput}
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={(e) => {
-                        addFiles(e.target.files);
-                        e.target.value = '';
-                      }}
-                      className="absolute h-px w-px opacity-0"
-                    />
-                  </label>
-                )}
-              </div>
-            )}
+      {isCheck && (
+        <ToggleCardGroup<CheckResult>
+          legend="Result"
+          columns={2}
+          value={checkResult}
+          onChange={setCheckResult}
+          options={[
+            { id: 'ok', label: 'All cameras recording', hint: 'Nothing to report', tone: 'ok' },
+            { id: 'issues', label: 'Issues found', hint: 'Report each one as a fault', tone: 'deg' },
+          ]}
+        />
+      )}
 
-            {error && (
-              <p role="alert" className="text-[13px] font-[500] text-cv-off-fg">
-                {error}
-              </p>
-            )}
-          </form>
+      {isFault && !isCheck && <ChipMultiSelect legend="What’s wrong?" sub="Pick all that apply" options={FAULT_TYPES} values={types} onToggle={toggleType} />}
 
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-cv-divider bg-cv-surface px-7 py-4 max-sm:px-4 max-sm:pb-[calc(1rem+env(safe-area-inset-bottom))]">
-            <div className="text-[13px] text-cv-muted" aria-live="polite">
-              Health <span className="font-mono text-cv-text">{impact}</span>
-            </div>
-            <div className="flex gap-2">
-              <button type="button" onClick={onClose} className="h-11 rounded-[8px] border border-cv-control bg-cv-surface px-4 text-[14px] font-[500] text-cv-text hover:border-cv-muted">
-                Cancel
-              </button>
-              <button
-                type="submit"
-                form="cctv-report"
-                disabled={saving}
-                className="flex h-11 items-center gap-2 rounded-[8px] border border-cv-text bg-cv-text px-[18px] text-[14px] font-[500] text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-                {editing ? 'Save changes' : isCheck ? 'Log check' : 'Save report'}
-              </button>
-            </div>
+      <div className={`grid gap-3 ${isFault ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'}`}>
+        <div className="flex flex-col gap-2">
+          <label htmlFor="cctv-when" className={fieldLabel}>
+            {isCheck ? 'Checked at' : status === 'restored' ? 'Restored at' : 'First noticed'}
+          </label>
+          <input
+            id="cctv-when"
+            type="datetime-local"
+            value={when}
+            max={toLocalInput(now)}
+            min={editing ? undefined : toLocalInput(now - MAX_BACKDATE_MS)}
+            onChange={(e) => setWhen(e.target.value)}
+            className={`${field} font-mono`}
+          />
+        </div>
+        {isFault && !isCheck && (
+          <div className="flex flex-col gap-2">
+            <label htmlFor="cctv-pri" className={fieldLabel}>
+              Priority
+            </label>
+            <select id="cctv-pri" value={priority} onChange={(e) => setPriority(e.target.value as FaultPriority)} className={field}>
+              {(Object.keys(PRIORITY_LABEL) as FaultPriority[]).map((p) => (
+                <option key={p} value={p}>
+                  {PRIORITY_LABEL[p]}
+                </option>
+              ))}
+            </select>
           </div>
-        </DialogPrimitive.Content>
-      </SheetPortal>
-    </DialogPrimitive.Root>
+        )}
+      </div>
+      {isCheck && <p className="-mt-3 text-[12px] text-cv-muted">A check counts for the day of this time.</p>}
+
+      <div className="flex flex-col gap-2">
+        <label htmlFor="cctv-note" className={fieldLabel}>
+          Notes
+        </label>
+        <textarea
+          id="cctv-note"
+          rows={3}
+          value={note}
+          maxLength={600}
+          onChange={(e) => setNote(e.target.value)}
+          placeholder={isCheck ? 'Anything to note from the check' : status === 'restored' ? 'What fixed it' : 'What you can see on the monitor'}
+          className={textarea}
+        />
+      </div>
+
+      {!isCheck && (
+        <ContractorBox
+          idPrefix="cctv"
+          placeholder="CCTV contractor"
+          value={{ notified, name: contractor, jobRef }}
+          onChange={(v) => {
+            setNotified(v.notified);
+            setContractor(v.name);
+            setJobRef(v.jobRef);
+          }}
+          suggestions={contractors}
+        />
+      )}
+
+      {!isCheck && (
+        <div className="flex flex-col gap-2">
+          {(kept.length > 0 || files.length > 0) && (
+            <div className="flex flex-wrap gap-2">
+              {kept.map((p) => (
+                <PhotoThumb key={p.path} src={p.url} name={p.name} onRemove={() => setKept((k) => k.filter((x) => x.path !== p.path))} />
+              ))}
+              {files.map((f, i) => (
+                <PhotoThumb key={`${f.name}-${i}`} src={previews[i]} name={f.name} onRemove={() => setFiles((fs) => fs.filter((_, j) => j !== i))} />
+              ))}
+            </div>
+          )}
+          {kept.length + files.length < MAX_PHOTOS && (
+            <label
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                addFiles(e.dataTransfer.files);
+              }}
+              className="relative flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-[10px] border border-dashed border-cv-dashed p-[18px] text-center text-[13px] text-cv-muted transition-colors focus-within:border-cv-text hover:border-cv-muted"
+            >
+              {kept.length + files.length ? <ImagePlus className="h-5 w-5" aria-hidden /> : <Camera className="h-5 w-5" aria-hidden />}
+              <span>
+                <span className="font-[600] text-cv-text">Add a still or photo</span> — monitor screenshot, damage, obstruction
+              </span>
+              <input
+                ref={fileInput}
+                type="file"
+                accept="image/*"
+                multiple
+                onChange={(e) => {
+                  addFiles(e.target.files);
+                  e.target.value = '';
+                }}
+                className="absolute h-px w-px opacity-0"
+              />
+            </label>
+          )}
+        </div>
+      )}
+    </ReportDrawerShell>
   );
 }
 

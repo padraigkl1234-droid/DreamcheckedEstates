@@ -82,7 +82,7 @@ export default {
         // are unchanged from the navy-and-blue scheme this replaces, so every
         // component follows without being rewritten.
         //
-        // The CCTV page's own tokens (docs/design/cctv). Kept separate so the
+        // The CCTV and Fire Panel pages' own tokens (docs/design/cctv, fire-panel). Kept separate so the
         // rest of the app keeps its cream palette.
         cv: {
           bg: '#F6F5F1',
@@ -107,6 +107,18 @@ export default {
           'ok-dot': '#12A150',
           'chk-fg': '#2F4A7A',
           'chk-bg': '#EEF2F8',
+          // Fire Panel tones (docs/design/fire-panel).
+          'flt-fg': '#854D0E',
+          'flt-bg': '#FEF3C7',
+          'flt-dot': '#D97706',
+          'dis-fg': '#9A3412',
+          'dis-bg': '#FFEDD5',
+          'dis-dot': '#EA580C',
+          'dis-box': '#FFF7ED',
+          'dis-line': '#FED7AA',
+          'dis-dash': '#C2410C',
+          'tst-fg': '#3A3E47',
+          'tst-bg': '#F1EFEA',
         },
         ink: {
           DEFAULT: '#1C1A17',

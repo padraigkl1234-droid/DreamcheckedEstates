@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>INVICTUS — Log a fire panel change</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#16181D}a:hover{color:#000}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 560px; height: 1040px; box-sizing: border-box; background: #FFFFFF; font-family: Inter, system-ui, sans-serif; color: #16181D; display: flex; flex-direction: column; border-left: 1px solid #E4E1D9">
+
+<div style="padding: 24px 28px 20px; border-bottom: 1px solid #EEECE6; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">Log a fire panel change</h1>
+<div style="font-size: 13px; color: #5B606B">Goes in the fire log and updates panel health.</div>
+</div>
+<button aria-label="Close" style="width: 44px; height: 44px; border-radius: 8px; border: 1px solid #E4E1D9; background: #FFFFFF; color: #5B606B; display: flex; align-items: center; justify-content: center; flex-shrink: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+</div>
+
+<form style="flex: 1; overflow: auto; padding: 24px 28px; display: flex; flex-direction: column; gap: 22px">
+
+<fieldset style="border: 0; margin: 0; padding: 0">
+<legend style="font-size: 13px; font-weight: 600; padding: 0; margin-bottom: 8px">What happened?</legend>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ kinds }}" as="k" hint-placeholder-count="6">
+<button type="button" onClick="{{ k.pick }}" aria-pressed="{{ k.pressed }}" style="{{ k.style }}">
+<span style="font-size: 14px; font-weight: 600">{{ k.label }}</span>
+<span style="font-size: 12px; opacity: 0.8">{{ k.hint }}</span>
+</button>
+</sc-for>
+</div>
+</fieldset>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="zone" style="font-size: 13px; font-weight: 600">Zone</label>
+<select id="zone" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF; color: #16181D">
+<option>Scenic Railway</option><option>Food Court</option><option>Hall by the Sea</option><option>Ballroom</option><option>Roller Disco</option><option>Scenic Stage</option><option>Whole panel</option>
+</select>
+</div>
+
+<sc-if value="{{ isDisable }}" hint-placeholder-val="{{ true }}">
+<div style="display: flex; flex-direction: column; gap: 22px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="scope" style="font-size: 13px; font-weight: 600">What’s disabled</label>
+<select id="scope" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF; color: #16181D">
+<option>Part of zone — specific detector heads</option><option>Whole zone</option><option>Sounders only</option><option>Outputs / cause &amp; effect</option>
+</select>
+</div>
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid #FED7AA; border-radius: 10px; background: #FFF7ED">
+<div style="font-size: 13px; font-weight: 600; color: #9A3412">Cover while disabled</div>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{ covers }}" as="c" hint-placeholder-count="4">
+<button type="button" onClick="{{ c.pick }}" aria-pressed="{{ c.pressed }}" style="{{ c.style }}">{{ c.label }}</button>
+</sc-for>
+</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="until" style="font-size: 12px; color: #5B606B; font-weight: 500">Planned re-enable</label>
+<input id="until" type="text" placeholder="Date / time" style="height: 40px; padding: 0 10px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF; font-family: 'JetBrains Mono', monospace">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="auth" style="font-size: 12px; color: #5B606B; font-weight: 500">Authorised by</label>
+<input id="auth" type="text" placeholder="Name" style="height: 40px; padding: 0 10px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF">
+</div>
+</div>
+</div>
+</div>
+</sc-if>
+
+<sc-if value="{{ isFire }}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="cause" style="font-size: 13px; font-weight: 600">Outcome</label>
+<select id="cause" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF; color: #16181D"><option>False alarm — equipment</option><option>False alarm — haze / smoke</option><option>False alarm — malicious</option><option>Real fire</option></select>
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="evac" style="font-size: 13px; font-weight: 600">Evacuation</label>
+<select id="evac" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF; color: #16181D"><option>None</option><option>Zone only</option><option>Full site</option></select>
+</div>
+<label style="grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; min-height: 24px"><input type="checkbox" style="width: 18px; height: 18px; accent-color: #16181D; margin: 0">Fire service attended</label>
+</div>
+</sc-if>
+
+<sc-if value="{{ isEvent }}" hint-placeholder-val="{{ false }}">
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="ev" style="font-size: 13px; font-weight: 600">Event</label>
+<input id="ev" type="text" placeholder="Event name" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px">
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="end" style="font-size: 13px; font-weight: 600">Back to normal mode by</label>
+<input id="end" type="text" placeholder="Date / time" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; font-family: 'JetBrains Mono', monospace">
+</div>
+<div style="grid-column: 1 / -1; font-size: 12px; color: #5B606B">Shown on the page until someone logs it back to normal mode.</div>
+</div>
+</sc-if>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="when" style="font-size: 13px; font-weight: 600">Time</label>
+<input id="when" type="text" value="Sat 28 Nov, 19:06" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; font-family: 'JetBrains Mono', monospace; color: #16181D">
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="note" style="font-size: 13px; font-weight: 600">Reason / notes</label>
+<textarea id="note" rows="3" style="padding: 10px 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; line-height: 20px; resize: vertical; color: #16181D">Part disablement on the scenic railway heads, due to being exposed to weather. Repetitive false alarms.</textarea>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid #E4E1D9; border-radius: 10px; background: #FAF9F6">
+<label style="display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; min-height: 24px"><input type="checkbox" style="width: 18px; height: 18px; accent-color: #16181D; margin: 0">Fire alarm contractor notified</label>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<input aria-label="Contractor" type="text" placeholder="[Fire alarm contractor]" style="height: 40px; padding: 0 10px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF">
+<input aria-label="Job reference" type="text" placeholder="Job ref (optional)" style="height: 40px; padding: 0 10px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF; font-family: 'JetBrains Mono', monospace">
+</div>
+</div>
+
+</form>
+
+<div style="padding: 16px 28px; border-top: 1px solid #EEECE6; display: flex; align-items: center; justify-content: space-between; gap: 12px">
+<div style="font-size: 13px; color: #5B606B">Health <span style="font-family: 'JetBrains Mono', monospace; color: #16181D">{{ impact }}</span></div>
+<div style="display: flex; gap: 8px">
+<button style="height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #D9D5CC; background: #FFFFFF; font-size: 14px; font-weight: 500; color: #16181D">Cancel</button>
+<button style="height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid #16181D; background: #16181D; color: #FFFFFF; font-size: 14px; font-weight: 500">Save to log</button>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":560,"height":1040}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { kind: 'disable', covers: { patrol: true } };
+  }
+  renderVals() {
+    const tone = {
+      fire: ['#B42318', '#FDECEA'],
+      fault: ['#854D0E', '#FEF3C7'],
+      disable: ['#9A3412', '#FFEDD5'],
+      enable: ['#08703F', '#E8F5EE'],
+      event: ['#2F4A7A', '#EEF2F8'],
+      test: ['#3A3E47', '#F1EFEA']
+    };
+    const kdefs = [
+      { id: 'fire', label: 'Fire / alarm', hint: 'Activation · −5' },
+      { id: 'fault', label: 'Fault', hint: 'Panel or device · −3' },
+      { id: 'disable', label: 'Disablement', hint: 'Detection off · −5' },
+      { id: 'enable', label: 'Re-enable', hint: 'Gives it back' },
+      { id: 'event', label: 'Event mode', hint: 'Haze / smoke' },
+      { id: 'test', label: 'Weekly test', hint: 'Call point' }
+    ];
+    const k = this.state.kind;
+    const kinds = kdefs.map((d) => {
+      const on = d.id === k;
+      const c = tone[d.id];
+      return {
+        ...d,
+        pressed: on ? 'true' : 'false',
+        style: 'min-height: 64px; padding: 10px 12px; border-radius: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; ' + (on ? 'border: 1.5px solid ' + c[0] + '; background: ' + c[1] + '; color: ' + c[0] : 'border: 1px solid #D9D5CC; background: #FFFFFF; color: #16181D'),
+        pick: () => this.setState({ kind: d.id })
+      };
+    });
+    const cdefs = [
+      { id: 'patrol', label: 'Fire patrols' },
+      { id: 'watch', label: 'Fire watch' },
+      { id: 'staff', label: 'Area closed / staffed' },
+      { id: 'other', label: 'Other' }
+    ];
+    const covers = cdefs.map((d) => {
+      const on = !!this.state.covers[d.id];
+      return {
+        ...d,
+        pressed: on ? 'true' : 'false',
+        style: 'height: 36px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; ' + (on ? 'background: #16181D; color: #FFFFFF; border: 1px solid #16181D' : 'background: #FFFFFF; color: #16181D; border: 1px solid #D9D5CC'),
+        pick: () => this.setState({ covers: { ...this.state.covers, [d.id]: !on } })
+      };
+    });
+    const impacts = { fire: '87% → 82%', fault: '87% → 84%', disable: '87% → 82%', enable: '87% → 92%', event: 'no change', test: 'no change' };
+    return { kinds, covers, isDisable: k === 'disable', isFire: k === 'fire', isEvent: k === 'event', impact: impacts[k] };
+  }
+}
+</script>
+</body>
+</html>

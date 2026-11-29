@@ -12,6 +12,7 @@ import {
   formatRemaining,
   healthBand,
   panelStateAt,
+  pointsFor,
   type FireEventType,
   type FirePanelEvent,
 } from '@/lib/firePanel';
@@ -25,7 +26,7 @@ function ev(type: FireEventType, atHours: number, extra: Partial<FirePanelEvent>
     teamId: 't',
     type,
     at: atHours * H,
-    points: type === 'enable' ? 0 : HIT[type],
+    points: pointsFor({ type }),
     createdAt: atHours * H + seq,
     createdBy: 'u',
     createdByName: 'U',
@@ -34,6 +35,8 @@ function ev(type: FireEventType, atHours: number, extra: Partial<FirePanelEvent>
 }
 const health = (events: FirePanelEvent[], atHours: number) => panelStateAt(events, atHours * H).health;
 
+// Faults logged without `untilFixed` were filed under the old 24-hour rule;
+// the tests below that use plain ev('fault') check that rule still holds for them.
 describe('fires and faults', () => {
   it('start at 100 and take their points', () => {
     expect(HIT).toEqual({ fire: 5, fault: 3, disablement: 5 });
@@ -171,5 +174,59 @@ describe('helpers', () => {
     expect(canDeleteEvent(mine, 'me', false, 16 * 60_000)).toBe(false);
     expect(canDeleteEvent(mine, 'other', false, 60_000)).toBe(false);
     expect(canDeleteEvent(mine, 'other', true, 1e12)).toBe(true);
+  });
+});
+
+describe('faults under the current rule (until fixed)', () => {
+  const fault = (h: number, extra: Partial<FirePanelEvent> = {}) => ev('fault', h, { untilFixed: true, ...extra });
+
+  it('count until marked fixed, however long that takes', () => {
+    const f = fault(0);
+    expect(health([f], 100)).toBe(97);
+    const fixed = ev('fixed', 120, { fixes: f.id });
+    expect(health([f, fixed], 119)).toBe(97);
+    expect(health([f, fixed], 120)).toBe(100);
+  });
+
+  it("don't join a fire's 24-hour run, so a fire still clears on its own", () => {
+    const events = [fault(0), ev('fire', 1)];
+    expect(health(events, 2)).toBe(92);
+    expect(health(events, 25)).toBe(97);
+    expect(panelStateAt(events, 2 * H).clearAt).toBe(25 * H);
+  });
+
+  it('show as open faults with their updates; old-rule ones carry their expiry', () => {
+    const f = fault(0, { zone: 'Panel' });
+    const u = ev('faultUpdate', 2, { updates: f.id, note: 'Part ordered' });
+    const legacy = ev('fault', 3);
+    const s = panelStateAt([f, u, legacy], 4 * H);
+    expect(s.openFaults.map((o) => [o.fault.id, o.updates.map((x) => x.note), o.expiresAt])).toEqual([
+      [f.id, ['Part ordered'], null],
+      [legacy.id, [], 27 * H],
+    ]);
+    expect(s.faultActive).toBe(true);
+  });
+
+  it('an old-rule fault marked fixed stops counting at once', () => {
+    const legacy = ev('fault', 0);
+    expect(health([legacy, ev('fixed', 2, { fixes: legacy.id })], 3)).toBe(100);
+  });
+});
+
+describe('event mode and tests', () => {
+  it('cost nothing, and event mode stays on until ended', () => {
+    const e = ev('event', 0, { eventName: 'Gig' });
+    expect(health([e, ev('test', 1, { callPointRef: 'MCP 4', testResult: 'pass' })], 2)).toBe(100);
+    expect(panelStateAt([e], 50 * H).activeEvent?.id).toBe(e.id);
+    expect(panelStateAt([e, ev('eventEnd', 5, { ends: e.id })], 6 * H).activeEvent).toBeNull();
+  });
+
+  it('filter with their own chips; a fix and an update go with Fault', () => {
+    const f = ev('fault', 0, { untilFixed: true });
+    const log = buildLog([f, ev('faultUpdate', 1, { updates: f.id }), ev('fixed', 2, { fixes: f.id }), ev('event', 3), ev('test', 4)], 5 * H);
+    const types = (t: Parameters<typeof filterLog>[2]) => filterLog(log, 'all', t, 5 * H).map((l) => (l.kind === 'event' ? l.event.type : 'cleared'));
+    expect(types('fault')).toEqual(['fixed', 'faultUpdate', 'fault']);
+    expect(types('event')).toEqual(['event']);
+    expect(types('test')).toEqual(['test']);
   });
 });

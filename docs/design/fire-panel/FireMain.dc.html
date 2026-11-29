@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>INVICTUS — Fire panel</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#16181D}a:hover{color:#000}
+button{font-family:inherit;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 100vh; box-sizing: border-box; background: #F6F5F1; font-family: Inter, system-ui, sans-serif; color: #16181D; padding: 40px 24px 64px">
+<div style="max-width: 1240px; margin: 0 auto; display: flex; flex-direction: column; gap: 24px">
+
+<!-- Header -->
+<header style="display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 6px; min-width: 0">
+<div style="display: flex; align-items: center; gap: 8px; font-size: 13px; color: #5B606B; font-weight: 500">
+<span>Estates</span><span aria-hidden="true">/</span><span>Fire safety</span>
+</div>
+<h1 style="margin: 0; font-size: 30px; line-height: 36px; font-weight: 600; letter-spacing: -0.02em">Fire panel</h1>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: #5B606B">
+<span style="display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: #854D0E; background: #FEF3C7; padding: 3px 8px; border-radius: 6px">
+<span style="width: 7px; height: 7px; border-radius: 50%; background: #D97706" aria-hidden="true"></span>Fault · 2 disablements
+</span>
+<span>No fire condition · Power normal · updated <span style="font-family: 'JetBrains Mono', monospace">15:08</span></span>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; gap: 10px">
+<button style="height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #D9D5CC; background: #FFFFFF; color: #16181D; font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"></rect><path d="M9 4h6v3H9z"></path><path d="m9 14 2 2 4-4"></path></svg>
+Log weekly test
+</button>
+<button style="height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid #16181D; background: #16181D; color: #FFFFFF; font-size: 14px; font-weight: 500; display: flex; align-items: center; gap: 8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>
+Log a change
+</button>
+</div>
+</header>
+
+<!-- KPI strip -->
+<section aria-label="Panel summary" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px">
+<div style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #5B606B; font-weight: 500">Panel health</div>
+<div style="display: flex; align-items: baseline; gap: 10px">
+<span style="font-size: 32px; line-height: 36px; font-weight: 600; letter-spacing: -0.02em; font-family: 'JetBrains Mono', monospace">87%</span>
+<span style="font-size: 12px; font-weight: 600; color: #08703F; background: #E8F5EE; padding: 3px 8px; border-radius: 999px">Healthy</span>
+</div>
+<div style="height: 6px; background: #EEECE6; border-radius: 999px; overflow: hidden"><div style="width: 87%; height: 100%; background: #16181D; border-radius: 999px"></div></div>
+<div style="font-size: 12px; color: #5B606B">Down 13 pts this week</div>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #5B606B; font-weight: 500; display: flex; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; border-radius: 2px; background: #D92D20" aria-hidden="true"></span>Fire events</div>
+<div style="font-size: 32px; line-height: 36px; font-weight: 600; font-family: 'JetBrains Mono', monospace">0</div>
+<div style="font-size: 12px; color: #5B606B">None in the last 7 days</div>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #5B606B; font-weight: 500; display: flex; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; border-radius: 2px; background: #EA580C" aria-hidden="true"></span>Disablements</div>
+<div style="font-size: 32px; line-height: 36px; font-weight: 600; font-family: 'JetBrains Mono', monospace">2</div>
+<div style="font-size: 12px; color: #5B606B">Longest <span style="font-family: 'JetBrains Mono', monospace; color: #16181D">20h 04m</span> · no cover logged</div>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #5B606B; font-weight: 500; display: flex; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; border-radius: 2px; background: #D97706" aria-hidden="true"></span>Open faults</div>
+<div style="font-size: 32px; line-height: 36px; font-weight: 600; font-family: 'JetBrains Mono', monospace">1</div>
+<div style="font-size: 12px; color: #5B606B">Panel battery</div>
+</div>
+<div style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; padding: 18px 20px; display: flex; flex-direction: column; gap: 10px">
+<div style="font-size: 13px; color: #5B606B; font-weight: 500; display: flex; align-items: center; gap: 8px"><span style="width: 8px; height: 8px; border-radius: 50%; background: #12A150" aria-hidden="true"></span>Power</div>
+<div style="font-size: 32px; line-height: 36px; font-weight: 600; letter-spacing: -0.02em; color: #08703F">Normal</div>
+<div style="font-size: 12px; color: #5B606B">Mains on · battery fault open</div>
+</div>
+</section>
+
+<!-- Two columns -->
+<div style="display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start">
+
+<div style="flex: 999 1 600px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+
+<!-- Disablements -->
+<section aria-labelledby="dis-h" style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid #EEECE6">
+<div style="display: flex; align-items: center; gap: 10px">
+<h2 id="dis-h" style="margin: 0; font-size: 16px; font-weight: 600">Active disablements</h2>
+<span style="font-size: 12px; font-weight: 600; background: #F1EFEA; padding: 2px 8px; border-radius: 999px; font-family: 'JetBrains Mono', monospace">2</span>
+</div>
+<div style="font-size: 13px; color: #5B606B">Areas without detection — each needs cover in place</div>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px">
+<thead>
+<tr style="text-align: left; color: #5B606B; font-size: 12px">
+<th style="padding: 10px 20px; font-weight: 500">Zone / devices</th>
+<th style="padding: 10px 12px; font-weight: 500">Disabled for</th>
+<th style="padding: 10px 12px; font-weight: 500">Reason</th>
+<th style="padding: 10px 12px; font-weight: 500">Cover in place</th>
+<th style="padding: 10px 12px; font-weight: 500; text-align: right">Impact</th>
+<th style="padding: 10px 20px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Actions</span></th>
+</tr>
+</thead>
+<tbody>
+<tr style="border-top: 1px solid #EEECE6; vertical-align: top">
+<td style="padding: 16px 20px"><div style="font-weight: 600">Food Court</div><div style="font-size: 12px; color: #5B606B; margin-top: 2px">Part disablement · detector heads</div></td>
+<td style="padding: 16px 12px; white-space: nowrap"><div style="font-family: 'JetBrains Mono', monospace; font-weight: 500">20h 04m</div><div style="font-size: 12px; color: #5B606B; margin-top: 2px">Sat 28 Nov, 19:04</div></td>
+<td style="padding: 16px 12px; color: #3A3E47; max-width: 240px">Heads exposed to weather, leading to repetitive false alarms.</td>
+<td style="padding: 16px 12px"><button style="height: 32px; padding: 0 10px; border-radius: 6px; border: 1px dashed #C2410C; background: #FFF7ED; color: #9A3412; font-size: 12px; font-weight: 600; white-space: nowrap">+ Record cover</button></td>
+<td style="padding: 16px 12px; text-align: right; font-family: 'JetBrains Mono', monospace; color: #B42318; font-weight: 500">−5</td>
+<td style="padding: 12px 20px; text-align: right"><button style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #D9D5CC; background: #FFFFFF; font-size: 13px; font-weight: 500; color: #16181D; white-space: nowrap">Re-enable</button></td>
+</tr>
+<tr style="border-top: 1px solid #EEECE6; vertical-align: top">
+<td style="padding: 16px 20px"><div style="font-weight: 600">Scenic Railway</div><div style="font-size: 12px; color: #5B606B; margin-top: 2px">Part disablement · detector heads</div></td>
+<td style="padding: 16px 12px; white-space: nowrap"><div style="font-family: 'JetBrains Mono', monospace; font-weight: 500">20h 02m</div><div style="font-size: 12px; color: #5B606B; margin-top: 2px">Sat 28 Nov, 19:06</div></td>
+<td style="padding: 16px 12px; color: #3A3E47; max-width: 240px">Heads exposed to weather. Repetitive false alarms.</td>
+<td style="padding: 16px 12px"><button style="height: 32px; padding: 0 10px; border-radius: 6px; border: 1px dashed #C2410C; background: #FFF7ED; color: #9A3412; font-size: 12px; font-weight: 600; white-space: nowrap">+ Record cover</button></td>
+<td style="padding: 16px 12px; text-align: right; font-family: 'JetBrains Mono', monospace; color: #B42318; font-weight: 500">−5</td>
+<td style="padding: 12px 20px; text-align: right"><button style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #D9D5CC; background: #FFFFFF; font-size: 13px; font-weight: 500; color: #16181D; white-space: nowrap">Re-enable</button></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div style="display: flex; align-items: center; gap: 10px; padding: 12px 20px; background: #FAF9F6; border-top: 1px solid #EEECE6; font-size: 13px; color: #3A3E47">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#5B606B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8v4M12 16h.01"></path></svg>
+Same cause on both — weather-exposed heads. Worth one contractor visit for both zones.
+</div>
+</section>
+
+<!-- Faults -->
+<section aria-labelledby="flt-h" style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid #EEECE6">
+<div style="display: flex; align-items: center; gap: 10px">
+<h2 id="flt-h" style="margin: 0; font-size: 16px; font-weight: 600">Open faults</h2>
+<span style="font-size: 12px; font-weight: 600; background: #F1EFEA; padding: 2px 8px; border-radius: 999px; font-family: 'JetBrains Mono', monospace">1</span>
+</div>
+</div>
+<div style="display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; padding: 18px 20px">
+<div style="flex: 1 1 320px; min-width: 0; display: flex; flex-direction: column; gap: 6px">
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px">
+<span style="font-weight: 600">Food Court panel — battery</span>
+<span style="font-size: 12px; font-weight: 600; color: #854D0E; background: #FEF3C7; padding: 3px 8px; border-radius: 6px">Fault</span></div>
+<div style="color: #3A3E47; font-size: 14px">Part replacement needed on the panel battery.</div>
+<div style="font-size: 12px; color: #5B606B">Open <span style="font-family: 'JetBrains Mono', monospace; color: #16181D">20h 05m</span> · since Sat 28 Nov, 19:03 · Padraig Lyons · health −3 until Sun 29 Nov, 19:03</div>
+</div>
+<div style="display: flex; gap: 8px">
+<button style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #D9D5CC; background: #FFFFFF; font-size: 13px; font-weight: 500; color: #16181D">Add update</button>
+<button style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #D9D5CC; background: #FFFFFF; font-size: 13px; font-weight: 500; color: #16181D">Mark fixed</button>
+</div>
+</div>
+</section>
+
+</div>
+
+<!-- Right column -->
+<div style="flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 24px">
+
+<section aria-labelledby="test-h" style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+<h2 id="test-h" style="margin: 0; font-size: 16px; font-weight: 600">Weekly alarm test</h2>
+<span style="font-size: 12px; font-weight: 600; color: #854D0E; background: #FEF3C7; padding: 3px 8px; border-radius: 6px">Not logged</span>
+</div>
+<div style="font-size: 14px; color: #3A3E47; line-height: 20px">Test one manual call point, rotating through them each week, and log which one.</div>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; font-size: 12px">
+<div style="background: #FAF9F6; border: 1px solid #EEECE6; border-radius: 8px; padding: 10px"><div style="color: #5B606B">Last test</div><div style="font-weight: 600; margin-top: 2px">[Last test date]</div></div>
+<div style="background: #FAF9F6; border: 1px solid #EEECE6; border-radius: 8px; padding: 10px"><div style="color: #5B606B">Next call point</div><div style="font-weight: 600; margin-top: 2px">[MCP ref]</div></div>
+</div>
+<button style="height: 44px; border-radius: 8px; border: 1px solid #16181D; background: #16181D; color: #FFFFFF; font-size: 14px; font-weight: 500">Log weekly test</button>
+</section>
+
+<section aria-labelledby="trend-h" style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px">
+<div style="display: flex; align-items: center; justify-content: space-between; gap: 12px">
+<h2 id="trend-h" style="margin: 0; font-size: 16px; font-weight: 600">Health, last 7 days</h2>
+<span style="font-size: 12px; color: #5B606B; font-family: 'JetBrains Mono', monospace">100 → 87</span>
+</div>
+<div style="display: flex; gap: 8px">
+<div style="display: flex; flex-direction: column; justify-content: space-between; font-size: 11px; color: #5B606B; font-family: 'JetBrains Mono', monospace; height: 120px; padding: 2px 0" aria-hidden="true"><span>100</span><span>90</span><span>80</span></div>
+<svg viewBox="0 0 320 120" preserveAspectRatio="none" style="flex: 1; height: 120px; display: block" role="img" aria-label="Health held at 100% until Saturday evening, then dropped to 87% after one fault and two disablements. It returns to 90% at 19:03 today if the fault's 24-hour impact ends and nothing else changes.">
+<line x1="0" y1="10" x2="320" y2="10" stroke="#EEECE6" stroke-width="1"></line>
+<line x1="0" y1="60" x2="320" y2="60" stroke="#EEECE6" stroke-width="1"></line>
+<line x1="0" y1="110" x2="320" y2="110" stroke="#EEECE6" stroke-width="1"></line>
+<path d="M0 10 H255 V25 V50 V75 H320 V110 H0 Z" fill="#16181D" fill-opacity="0.06"></path>
+<path d="M0 10 H255 V25 V50 V75 H300" fill="none" stroke="#16181D" stroke-width="2" vector-effect="non-scaling-stroke"></path>
+<path d="M300 75 V60 H320" fill="none" stroke="#16181D" stroke-width="2" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"></path>
+</svg>
+</div>
+<div style="display: flex; justify-content: space-between; padding-left: 30px; font-size: 11px; color: #5B606B" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+<div style="font-size: 12px; color: #5B606B">Dashed: back to <span style="font-family: 'JetBrains Mono', monospace; color: #16181D">90%</span> at 19:03 if nothing else happens.</div>
+</section>
+
+</div>
+</div>
+
+<!-- Log -->
+<section aria-labelledby="log-h" style="background: #FFFFFF; border: 1px solid #E4E1D9; border-radius: 12px; overflow: hidden">
+<div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 20px; border-bottom: 1px solid #EEECE6">
+<h2 id="log-h" style="margin: 0; font-size: 16px; font-weight: 600">Activity log</h2>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<label style="height: 36px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 13px; color: #5B606B">Period
+<select style="border: 0; background: transparent; font: inherit; color: #16181D; font-weight: 500"><option>Last 7 days</option><option>Last 30 days</option><option>All time</option></select>
+</label>
+<button style="height: 36px; padding: 0 12px; border-radius: 8px; border: 1px solid #D9D5CC; background: #FFFFFF; font-size: 13px; font-weight: 500; color: #16181D; display: flex; align-items: center; gap: 6px">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"></path><path d="m7 10 5 5 5-5"></path><path d="M5 20h14"></path></svg>
+Export
+</button>
+</div>
+</div>
+<div role="group" aria-label="Filter log" style="display: flex; flex-wrap: wrap; gap: 8px; padding: 14px 20px; border-bottom: 1px solid #EEECE6">
+<sc-for list="{{ chips }}" as="chip" hint-placeholder-count="7">
+<button onClick="{{ chip.pick }}" aria-pressed="{{ chip.pressed }}" style="{{ chip.style }}">{{ chip.label }} <span style="font-family: 'JetBrains Mono', monospace; opacity: 0.7">{{ chip.count }}</span></button>
+</sc-for>
+</div>
+<div style="overflow-x: auto">
+<table style="width: 100%; min-width: 760px; border-collapse: collapse; font-size: 14px">
+<thead>
+<tr style="text-align: left; color: #5B606B; font-size: 12px">
+<th style="padding: 10px 20px; font-weight: 500; width: 130px">Time</th>
+<th style="padding: 10px 12px; font-weight: 500; width: 130px">Type</th>
+<th style="padding: 10px 12px; font-weight: 500">Zone &amp; note</th>
+<th style="padding: 10px 12px; font-weight: 500; width: 140px">Logged by</th>
+<th style="padding: 10px 12px; font-weight: 500; width: 130px; text-align: right">Health</th>
+<th style="padding: 10px 20px; width: 88px"><span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Actions</span></th>
+</tr>
+</thead>
+<tbody>
+<sc-for list="{{ rows }}" as="row" hint-placeholder-count="3">
+<tr style="border-top: 1px solid #EEECE6; vertical-align: top">
+<td style="padding: 14px 20px; white-space: nowrap"><div style="font-family: 'JetBrains Mono', monospace; font-weight: 500">{{ row.time }}</div><div style="font-size: 12px; color: #5B606B; margin-top: 2px">{{ row.date }}</div></td>
+<td style="padding: 14px 12px"><span style="{{ row.pillStyle }}">{{ row.type }}</span></td>
+<td style="padding: 14px 12px"><div style="font-weight: 600">{{ row.zone }}</div><div style="color: #3A3E47; margin-top: 2px">{{ row.note }}</div></td>
+<td style="padding: 14px 12px; color: #3A3E47">{{ row.by }}</td>
+<td style="padding: 14px 12px; text-align: right; white-space: nowrap; font-family: 'JetBrains Mono', monospace; font-size: 13px"><span style="color: #5B606B">{{ row.from }} → </span><span style="font-weight: 600">{{ row.to }}</span><div style="font-size: 12px; margin-top: 2px; color: #B42318">{{ row.delta }}</div></td>
+<td style="padding: 10px 20px; text-align: right; white-space: nowrap">
+<button aria-label="Edit entry" style="width: 36px; height: 36px; border-radius: 8px; border: 0; background: transparent; color: #5B606B"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z"></path></svg></button>
+</td>
+</tr>
+</sc-for>
+</tbody>
+</table>
+<sc-if value="{{ empty }}" hint-placeholder-val="{{ false }}">
+<div style="padding: 40px 20px; text-align: center; color: #5B606B; font-size: 14px">No entries of this type in the selected period.</div>
+</sc-if>
+</div>
+</section>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1560}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { filter: 'all' };
+  }
+  renderVals() {
+    const tag = (fg, bg) => 'font-size: 12px; font-weight: 600; color: ' + fg + '; background: ' + bg + '; padding: 3px 8px; border-radius: 6px; white-space: nowrap';
+    const pills = {
+      fire: tag('#B42318', '#FDECEA'),
+      fault: tag('#854D0E', '#FEF3C7'),
+      disable: tag('#9A3412', '#FFEDD5'),
+      enable: tag('#08703F', '#E8F5EE'),
+      event: tag('#2F4A7A', '#EEF2F8'),
+      test: tag('#3A3E47', '#F1EFEA')
+    };
+    const all = [
+      { kind: 'disable', type: 'Disablement', time: '19:06', date: 'Sat 28 Nov', zone: 'Scenic Railway — part', note: 'Part disablement on the scenic railway heads, due to being exposed to weather. Repetitive false alarms.', by: 'Padraig Lyons', from: '92%', to: '87%', delta: '−5' },
+      { kind: 'disable', type: 'Disablement', time: '19:04', date: 'Sat 28 Nov', zone: 'Food Court — part', note: 'Due to the heads being exposed to weather, leading to repetitive false alarms.', by: 'Padraig Lyons', from: '97%', to: '92%', delta: '−5' },
+      { kind: 'fault', type: 'Fault', time: '19:03', date: 'Sat 28 Nov', zone: 'Food Court panel', note: 'Fault is due to part replacement needed on the panel battery.', by: 'Padraig Lyons', from: '100%', to: '97%', delta: '−3' }
+    ];
+    const f = this.state.filter;
+    const rows = all.filter((r) => f === 'all' || r.kind === f).map((r) => ({ ...r, pillStyle: pills[r.kind] }));
+    const defs = [
+      { id: 'all', label: 'All' },
+      { id: 'fire', label: 'Fire' },
+      { id: 'fault', label: 'Fault' },
+      { id: 'disable', label: 'Disablement' },
+      { id: 'enable', label: 'Re-enabled' },
+      { id: 'event', label: 'Event mode' },
+      { id: 'test', label: 'Test' }
+    ];
+    const chips = defs.map((c) => {
+      const on = c.id === f;
+      return {
+        ...c,
+        count: c.id === 'all' ? all.length : all.filter((r) => r.kind === c.id).length,
+        pressed: on ? 'true' : 'false',
+        style: 'height: 32px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; display: flex; align-items: center; gap: 6px; ' + (on ? 'background: #16181D; color: #FFFFFF; border: 1px solid #16181D' : 'background: #FFFFFF; color: #16181D; border: 1px solid #D9D5CC'),
+        pick: () => this.setState({ filter: c.id })
+      };
+    });
+    return { rows, chips, empty: rows.length === 0 };
+  }
+}
+</script>
+</body>
+</html>

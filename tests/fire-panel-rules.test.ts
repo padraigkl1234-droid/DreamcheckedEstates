@@ -137,6 +137,57 @@ describe('fire panel: report shape', () => {
   });
 });
 
+describe('fire panel: new entry types and details', () => {
+  const tryWith = (over: Record<string, unknown>) =>
+    setDoc(doc(as('controller'), 'firePanelEvents', `n-${Math.random()}`), report('controller', A, over));
+  const edit = (uid: string) => [{ at: Date.now(), by: uid, byName: uid, changes: ['Cover: (none) → Fire patrols'] }];
+  const seedDisablement = () =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'firePanelEvents', 'dis'), report('controller', A, { type: 'disablement', points: 5, zone: 'Food Court' }));
+    });
+
+  it('logs fixes, updates, event mode and tests, each linked or named', async () => {
+    await assertSucceeds(tryWith({ type: 'fault', points: 3, untilFixed: true }));
+    await assertSucceeds(tryWith({ type: 'fixed', points: 0, fixes: 'old' }));
+    await assertSucceeds(tryWith({ type: 'faultUpdate', points: 0, updates: 'old', note: 'Part ordered' }));
+    await assertSucceeds(tryWith({ type: 'event', points: 0, zone: 'Whole panel', eventName: 'Gig', eventModeEndsAt: Date.now() + 3600e3 }));
+    await assertSucceeds(tryWith({ type: 'eventEnd', points: 0, ends: 'x' }));
+    await assertSucceeds(tryWith({ type: 'test', points: 0, callPointRef: 'MCP 4', testResult: 'pass' }));
+    await assertFails(tryWith({ type: 'fixed', points: 0 }));
+    await assertFails(tryWith({ type: 'faultUpdate', points: 0 }));
+    await assertFails(tryWith({ type: 'eventEnd', points: 0 }));
+    await assertFails(tryWith({ type: 'test', points: 0, testResult: 'pass' }));
+  });
+
+  it('a disablement or fire carries its details, in the right shape', async () => {
+    await assertSucceeds(
+      tryWith({ type: 'disablement', points: 5, disablementScope: 'part', coverMeasures: ['patrol'], plannedReenableAt: Date.now() + 1e6, authorisedBy: 'Duty manager', contractorNotified: true, contractorName: 'Acme', jobReference: 'J1' })
+    );
+    await assertSucceeds(tryWith({ type: 'fire', points: 5, outcome: 'falseHaze', evacuation: 'zone', fireServiceAttended: false }));
+    await assertFails(tryWith({ type: 'disablement', points: 5, disablementScope: 'some' }));
+    await assertFails(tryWith({ type: 'fire', points: 5, outcome: 'maybe' }));
+    await assertFails(tryWith({ type: 'fire', points: 5, evacuation: 'everyone' }));
+    await assertFails(tryWith({ type: 'test', points: 0, callPointRef: 'MCP 1', testResult: 'meh' }));
+    await assertFails(tryWith({ coverMeasures: 'patrol' }));
+  });
+
+  it('anyone on the team but a viewer can record cover, and only cover', async () => {
+    await seedDisablement();
+    await assertSucceeds(updateDoc(doc(as('controller2'), 'firePanelEvents', 'dis'), { coverMeasures: ['patrol', 'watch'], edits: edit('controller2') }));
+    await assertFails(updateDoc(doc(as('controller2'), 'firePanelEvents', 'dis'), { coverMeasures: ['patrol'], note: 'sneaky', edits: [...edit('controller2'), ...edit('controller2')] }));
+    await assertFails(updateDoc(doc(as('viewer'), 'firePanelEvents', 'dis'), { coverMeasures: ['patrol'], edits: edit('viewer') }));
+    await assertFails(updateDoc(doc(as('outsider'), 'firePanelEvents', 'dis'), { coverMeasures: ['patrol'], edits: edit('outsider') }));
+    await assertFails(updateDoc(doc(as('controller2'), 'firePanelEvents', 'dis'), { coverMeasures: ['patrol'] }));
+    // Only on a disablement.
+    await assertFails(updateDoc(doc(as('controller2'), 'firePanelEvents', 'old'), { coverMeasures: ['patrol'], edits: edit('controller2') }));
+  });
+
+  it('the filer can edit the new details, still checked and recorded', async () => {
+    await assertSucceeds(updateDoc(doc(as('controller'), 'firePanelEvents', 'old'), { contractorName: 'Acme', untilFixed: true, edits: edit('controller') }));
+    await assertFails(updateDoc(doc(as('controller'), 'firePanelEvents', 'fresh'), { outcome: 'maybe', edits: edit('controller') }));
+  });
+});
+
 describe('fire panel: edits keep their history, and a short undo', () => {
   const edit = (uid: string, n = 1) => Array.from({ length: n }, (_, i) => ({ at: Date.now() + i, by: uid, byName: uid, changes: ['Notes: (none) → "x"'] }));
 
