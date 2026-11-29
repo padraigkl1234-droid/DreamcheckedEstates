@@ -2667,7 +2667,7 @@ function SiteMapPage({
                   return (
                     <text
                       key={`zlbl-${i}`}
-                      x={cx}
+                      x={cx + (z.labelDx ?? 0)}
                       y={top}
                       fontSize={fs}
                       fontWeight={600}
@@ -2677,7 +2677,7 @@ function SiteMapPage({
                       transform={lr ? `rotate(${lr} ${cx} ${cy})` : undefined}
                     >
                       {lines.map((line, li) => (
-                        <tspan key={li} x={cx} dy={li === 0 ? 0 : fs * 1.15}>
+                        <tspan key={li} x={cx + (z.labelDx ?? 0)} dy={li === 0 ? 0 : fs * 1.15}>
                           {line}
                         </tspan>
                       ))}

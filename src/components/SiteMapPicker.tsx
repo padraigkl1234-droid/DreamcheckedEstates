@@ -71,9 +71,9 @@ export function SiteMapPicker({
             const lines = z.labelLines ?? [z.label];
             const top = cy + (z.labelSize ? 2 : 3) - ((lines.length - 1) * fs * 1.15) / 2;
             return (
-              <text key={`zl-${i}`} x={cx} y={top} fontSize={fs} fontWeight={600} letterSpacing={z.labelSize ? 0.2 : 0.5} fill={tone.text} transform={lr ? `rotate(${lr} ${cx} ${cy})` : undefined}>
+              <text key={`zl-${i}`} x={cx + (z.labelDx ?? 0)} y={top} fontSize={fs} fontWeight={600} letterSpacing={z.labelSize ? 0.2 : 0.5} fill={tone.text} transform={lr ? `rotate(${lr} ${cx} ${cy})` : undefined}>
                 {lines.map((line, li) => (
-                  <tspan key={li} x={cx} dy={li === 0 ? 0 : fs * 1.15}>
+                  <tspan key={li} x={cx + (z.labelDx ?? 0)} dy={li === 0 ? 0 : fs * 1.15}>
                     {line}
                   </tspan>
                 ))}

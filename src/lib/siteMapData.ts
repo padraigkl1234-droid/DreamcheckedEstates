@@ -33,6 +33,7 @@ export interface SiteZone {
   labelRot?: number;  // text rotation (deg) — defaults to rot
   labelSize?: number; // font-size override, for units too small for the default
   labelLines?: string[]; // wrap the label over several lines to fit a narrow box
+  labelDx?: number;   // nudge the label sideways, to clear something standing inside the box
   shape?: 'ellipse';  // drawn (and hit-tested) as an oval rather than a box
   tone?: ZoneTone;
 }
@@ -42,16 +43,16 @@ export const SITE_ZONES: SiteZone[] = [
   // Frontage / peripheral buildings (sit north of the boundary, still clickable)
   { label: 'Cinema', x: 30, y: 44, w: 84, h: 34, tone: 'building' },
   { label: 'Cinque Ports', x: 143, y: 52, w: 84, h: 50, tone: 'building' },
-  { label: 'Boardroom', x: 33, y: 198, w: 66, h: 34, tone: 'building', labelSize: 6.5 },
+  { label: 'Boardroom', x: 37, y: 201, w: 62, h: 31, tone: 'building', labelSize: 6.5 },
   { label: 'Greenrooms', x: 51, y: 256, w: 48, h: 40, tone: 'building', labelSize: 6.5 },
-  { label: 'Hall by the Sea', x: 51, y: 306, w: 48, h: 78, tone: 'building', labelSize: 7, labelLines: ['Hall by', 'the Sea'] },
+  { label: 'Hall by the Sea', x: 61, y: 302, w: 38, h: 60, tone: 'building', labelSize: 7, labelLines: ['Hall by', 'the Sea'] },
   // Toilet blocks, each named for the venue it serves. Same trick as the
   // food-court outlets below: small boxes sat on a single grid square's
   // middle, listed *before* the bigger areas they stand in (the Arcade, the
   // Food Court oval) so that square resolves to the toilet rather than the
   // space around it. Tasks pin to them like any other zone, which is what
   // gives each one its own light on the Location Status board.
-  { label: 'Ballroom Toilets', x: 9, y: 157, w: 36, h: 32, tone: 'building', labelSize: 5.2, labelLines: ['Ballroom', 'Toilets'] },
+  { label: 'Ballroom Toilets', x: 38, y: 158, w: 42, h: 32, tone: 'building', labelSize: 5.2, labelLines: ['Ballroom', 'Toilets'] },
   { label: 'Ingress Toilets', x: 405, y: 160, w: 40, h: 30, tone: 'building', labelSize: 5.5, labelLines: ['Ingress', 'Toilets'] },
   { label: 'Concourse Toilets', x: 105, y: 210, w: 40, h: 30, tone: 'building', labelSize: 5.2, labelLines: ['Concourse', 'Toilets'] },
   { label: 'VIP Toilets', x: 155, y: 462, w: 40, h: 30, tone: 'building', labelSize: 5.5, labelLines: ['VIP', 'Toilets'] },
@@ -61,7 +62,7 @@ export const SITE_ZONES: SiteZone[] = [
   // The Ballroom, with its toilets inside it. Listed after the toilet blocks
   // so the square the toilets stand on still resolves to them; the rest of
   // the building resolves to the Ballroom.
-  { label: 'Ballroom', x: 3, y: 151, w: 157, h: 44, tone: 'building' },
+  { label: 'Ballroom', x: 32, y: 151, w: 134, h: 44, tone: 'building', labelDx: 24 },
   // Operational areas
   { label: 'Concourse', x: 116, y: 240, w: 50, h: 44, tone: 'area', labelSize: 6.5 },
   { label: 'Arcade', x: 170, y: 154, w: 150, h: 46, tone: 'area' },
@@ -101,7 +102,7 @@ export const SITE_ZONES: SiteZone[] = [
   { label: 'Rides', x: 620, y: 520, w: 80, h: 44, tone: 'area' },
   { label: 'Rides', x: 648, y: 580, w: 54, h: 80, tone: 'area' },
   { label: 'Rides', x: 582, y: 716, w: 92, h: 32, tone: 'area' },
-  { label: 'Rides', x: 330, y: 634, w: 128, h: 46, rot: -34, tone: 'area' },
+  { label: 'Rides', x: 345, y: 628, w: 118, h: 40, rot: -34, tone: 'area' },
   { label: 'Rides', x: 275, y: 600, w: 50, h: 27, tone: 'area' },
   // Logistics (SE)
   { label: 'Boneyard', x: 850, y: 405, w: 150, h: 388, tone: 'storage' },

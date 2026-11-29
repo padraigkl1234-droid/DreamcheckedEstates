@@ -275,7 +275,7 @@ export function SiteStatusMap({
           return (
             <text
               key={`lbl-${i}`}
-              x={cx}
+              x={cx + (z.labelDx ?? 0)}
               y={top}
               fontSize={fs}
               fontWeight={closed ? 800 : 600}
@@ -285,7 +285,7 @@ export function SiteStatusMap({
               transform={lr ? `rotate(${lr} ${cx} ${cy})` : undefined}
             >
               {lines.map((line, li) => (
-                <tspan key={li} x={cx} dy={li === 0 ? 0 : fs * 1.15}>
+                <tspan key={li} x={cx + (z.labelDx ?? 0)} dy={li === 0 ? 0 : fs * 1.15}>
                   {line}
                 </tspan>
               ))}
