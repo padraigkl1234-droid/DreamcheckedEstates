@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>INVICTUS — Report a camera fault</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#16181D}a:hover{color:#000}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit}
+</style>
+</helmet>
+<div style="width: 560px; height: 980px; box-sizing: border-box; background: #FFFFFF; font-family: Inter, system-ui, sans-serif; color: #16181D; display: flex; flex-direction: column; border-left: 1px solid #E4E1D9">
+
+<div style="padding: 24px 28px 20px; border-bottom: 1px solid #EEECE6; display: flex; align-items: flex-start; justify-content: space-between; gap: 16px">
+<div style="display: flex; flex-direction: column; gap: 4px">
+<h1 style="margin: 0; font-size: 20px; font-weight: 600; letter-spacing: -0.01em">Report a camera fault</h1>
+<div style="font-size: 13px; color: #5B606B">Logged to the CCTV log and updates system health.</div>
+</div>
+<button aria-label="Close" style="width: 44px; height: 44px; border-radius: 8px; border: 1px solid #E4E1D9; background: #FFFFFF; color: #5B606B; display: flex; align-items: center; justify-content: center; flex-shrink: 0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+</div>
+
+<form style="flex: 1; overflow: auto; padding: 24px 28px; display: flex; flex-direction: column; gap: 22px">
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="cam" style="font-size: 13px; font-weight: 600">Camera</label>
+<select id="cam" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF; color: #16181D">
+<option>Event Space — gate</option>
+<option>Quarter Deck — dance floor</option>
+<option>Cinque Ports — front outside</option>
+</select>
+<div style="font-size: 12px; color: #A14B05">This camera already has an open fault from Sat 28 Nov, 21:24. This report will update it.</div>
+</div>
+
+<fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+<legend style="font-size: 13px; font-weight: 600; padding: 0; margin-bottom: 8px">Status</legend>
+<div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px">
+<sc-for list="{{ statuses }}" as="s" hint-placeholder-count="3">
+<button type="button" onClick="{{ s.pick }}" aria-pressed="{{ s.pressed }}" style="{{ s.style }}">
+<span style="font-size: 14px; font-weight: 600">{{ s.label }}</span>
+<span style="font-size: 12px; opacity: 0.8">{{ s.hint }}</span>
+</button>
+</sc-for>
+</div>
+</fieldset>
+
+<fieldset style="border: 0; margin: 0; padding: 0">
+<legend style="font-size: 13px; font-weight: 600; padding: 0; margin-bottom: 8px">What’s wrong? <span style="font-weight: 400; color: #5B606B">Pick all that apply</span></legend>
+<div style="display: flex; flex-wrap: wrap; gap: 8px">
+<sc-for list="{{ types }}" as="t" hint-placeholder-count="7">
+<button type="button" onClick="{{ t.pick }}" aria-pressed="{{ t.pressed }}" style="{{ t.style }}">{{ t.label }}</button>
+</sc-for>
+</div>
+</fieldset>
+
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="when" style="font-size: 13px; font-weight: 600">First noticed</label>
+<input id="when" type="text" value="Sat 28 Nov, 21:24" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; font-family: 'JetBrains Mono', monospace; color: #16181D">
+</div>
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="pri" style="font-size: 13px; font-weight: 600">Priority</label>
+<select id="pri" style="height: 44px; padding: 0 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF; color: #16181D">
+<option>Normal</option><option>High — public area</option><option>Urgent — event today</option>
+</select>
+</div>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 8px">
+<label for="note" style="font-size: 13px; font-weight: 600">Notes</label>
+<textarea id="note" rows="3" style="padding: 10px 12px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; line-height: 20px; resize: vertical; color: #16181D">Cutting in and out.</textarea>
+</div>
+
+<div style="display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid #E4E1D9; border-radius: 10px; background: #FAF9F6">
+<label style="display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; min-height: 24px">
+<input type="checkbox" style="width: 18px; height: 18px; accent-color: #16181D; margin: 0">
+Contractor notified
+</label>
+<div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px">
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ctr" style="font-size: 12px; color: #5B606B; font-weight: 500">Contractor</label>
+<input id="ctr" type="text" placeholder="[CCTV contractor]" style="height: 40px; padding: 0 10px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF">
+</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<label for="ref" style="font-size: 12px; color: #5B606B; font-weight: 500">Job reference</label>
+<input id="ref" type="text" placeholder="Optional" style="height: 40px; padding: 0 10px; border: 1px solid #D9D5CC; border-radius: 8px; font-size: 14px; background: #FFFFFF; font-family: 'JetBrains Mono', monospace">
+</div>
+</div>
+</div>
+
+<label style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 18px; border: 1px dashed #CFCAC0; border-radius: 10px; font-size: 13px; color: #5B606B; text-align: center">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"></path><circle cx="12" cy="13" r="3.5"></circle></svg>
+<span><span style="color: #16181D; font-weight: 600">Add a still or photo</span> — monitor screenshot, damage, obstruction</span>
+<input type="file" style="position: absolute; width: 1px; height: 1px; opacity: 0">
+</label>
+
+</form>
+
+<div style="padding: 16px 28px; border-top: 1px solid #EEECE6; display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #FFFFFF">
+<div style="font-size: 13px; color: #5B606B">Health <span style="font-family: 'JetBrains Mono', monospace; color: #16181D">{{ impact }}</span></div>
+<div style="display: flex; gap: 8px">
+<button style="height: 44px; padding: 0 16px; border-radius: 8px; border: 1px solid #D9D5CC; background: #FFFFFF; font-size: 14px; font-weight: 500; color: #16181D">Cancel</button>
+<button style="height: 44px; padding: 0 18px; border-radius: 8px; border: 1px solid #16181D; background: #16181D; color: #FFFFFF; font-size: 14px; font-weight: 500">Save report</button>
+</div>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":560,"height":980}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { status: 'degraded', types: { intermittent: true } };
+  }
+  renderVals() {
+    const tone = {
+      offline: ['#B42318', '#FDECEA'],
+      degraded: ['#A14B05', '#FEF4E6'],
+      restored: ['#08703F', '#E8F5EE']
+    };
+    const sdefs = [
+      { id: 'offline', label: 'Offline', hint: 'No picture · −5' },
+      { id: 'degraded', label: 'Degraded', hint: 'Partial · −3' },
+      { id: 'restored', label: 'Restored', hint: 'Back to normal' }
+    ];
+    const statuses = sdefs.map((s) => {
+      const on = this.state.status === s.id;
+      const c = tone[s.id];
+      return {
+        ...s,
+        pressed: on ? 'true' : 'false',
+        style: 'min-height: 64px; padding: 10px 12px; border-radius: 8px; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; ' + (on ? 'border: 1.5px solid ' + c[0] + '; background: ' + c[1] + '; color: ' + c[0] : 'border: 1px solid #D9D5CC; background: #FFFFFF; color: #16181D'),
+        pick: () => this.setState({ status: s.id })
+      };
+    });
+    const tdefs = [
+      { id: 'nopic', label: 'No picture' },
+      { id: 'intermittent', label: 'Intermittent' },
+      { id: 'quality', label: 'Poor image / focus' },
+      { id: 'obstructed', label: 'Obstructed' },
+      { id: 'norec', label: 'Not recording' },
+      { id: 'ptz', label: 'PTZ not moving' },
+      { id: 'damage', label: 'Physical damage' }
+    ];
+    const types = tdefs.map((t) => {
+      const on = !!this.state.types[t.id];
+      return {
+        ...t,
+        pressed: on ? 'true' : 'false',
+        style: 'height: 36px; padding: 0 12px; border-radius: 999px; font-size: 13px; font-weight: 500; ' + (on ? 'background: #16181D; color: #FFFFFF; border: 1px solid #16181D' : 'background: #FFFFFF; color: #16181D; border: 1px solid #D9D5CC'),
+        pick: () => this.setState({ types: { ...this.state.types, [t.id]: !on } })
+      };
+    });
+    const impacts = { offline: '87% → 82%', degraded: 'no change (already counted)', restored: '87% → 90%' };
+    return { statuses, types, impact: impacts[this.state.status] };
+  }
+}
+</script>
+</body>
+</html>

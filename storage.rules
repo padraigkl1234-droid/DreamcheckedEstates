@@ -76,6 +76,13 @@ service firebase.storage {
       allow delete: if signedIn();
     }
 
+    // CCTV report photos: monitor stills, damage, obstructions.
+    match /cctv/{teamId}/{eventId}/{fileName} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && withinSizeCap();
+      allow delete: if signedIn();
+    }
+
     // Nothing else is writable. A new upload path needs a rule here and in
     // the Console, or it fails with storage/unauthorized.
     match /{allPaths=**} {

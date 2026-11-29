@@ -141,6 +141,41 @@ describe('cctv: report shape', () => {
   });
 });
 
+describe('cctv: report details', () => {
+  const tryWith = (over: Record<string, unknown>) =>
+    setDoc(doc(as('controller'), 'cctvEvents', `d-${Math.random()}`), report('controller', A, over));
+  const full = {
+    faultTypes: ['intermittent', 'norec'],
+    priority: 'urgent',
+    contractorNotified: true,
+    contractorName: 'Acme CCTV',
+    jobReference: 'J-1234',
+    photos: [{ url: 'https://example.com/a.jpg', path: 'cctv/dreamland/x/a.jpg', name: 'a.jpg' }],
+  };
+  const edit = (uid: string) => [{ at: Date.now(), by: uid, byName: uid, changes: ['Priority: Normal → High'] }];
+
+  it('a report can carry what is wrong, priority, contractor and photos', async () => {
+    await assertSucceeds(tryWith(full));
+    await assertSucceeds(tryWith({ type: 'check', points: 0, camera: undefined, checkResult: 'issues' }));
+  });
+
+  it('each detail must be the right shape', async () => {
+    await assertFails(tryWith({ priority: 'whenever' }));
+    await assertFails(tryWith({ faultTypes: 'nopic' }));
+    await assertFails(tryWith({ contractorNotified: 'yes' }));
+    await assertFails(tryWith({ contractorName: 'x'.repeat(121) }));
+    await assertFails(tryWith({ jobReference: 7 }));
+    await assertFails(tryWith({ photos: Array.from({ length: 7 }, (_, i) => ({ url: `u${i}`, path: `p${i}` })) }));
+    await assertFails(tryWith({ type: 'check', points: 0, camera: undefined, checkResult: 'maybe' }));
+  });
+
+  it('the details can be edited, with history, and still checked', async () => {
+    await assertSucceeds(updateDoc(doc(as('controller'), 'cctvEvents', 'old'), { ...full, priority: 'high', edits: edit('controller') }));
+    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'fresh'), { priority: 'whenever', edits: edit('controller') }));
+    await assertFails(updateDoc(doc(as('controller'), 'cctvEvents', 'fresh'), { priority: 'high' }));
+  });
+});
+
 describe('cctv: edits keep their history, and a short undo', () => {
   const edit = (uid: string, n = 1) => Array.from({ length: n }, (_, i) => ({ at: Date.now() + i, by: uid, byName: uid, changes: ['Notes: (none) → "x"'] }));
 

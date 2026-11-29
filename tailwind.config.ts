@@ -81,6 +81,33 @@ export default {
         // kept as the single highlight colour. The names (brand, sun, line…)
         // are unchanged from the navy-and-blue scheme this replaces, so every
         // component follows without being rewritten.
+        //
+        // The CCTV page's own tokens (docs/design/cctv). Kept separate so the
+        // rest of the app keeps its cream palette.
+        cv: {
+          bg: '#F6F5F1',
+          surface: '#FFFFFF',
+          subtle: '#FAF9F6',
+          border: '#E4E1D9',
+          divider: '#EEECE6',
+          control: '#D9D5CC',
+          dashed: '#CFCAC0',
+          pill: '#F1EFEA',
+          text: '#16181D',
+          'text-2': '#3A3E47',
+          muted: '#5B606B',
+          'off-fg': '#B42318',
+          'off-bg': '#FDECEA',
+          'off-dot': '#D92D20',
+          'deg-fg': '#A14B05',
+          'deg-bg': '#FEF4E6',
+          'deg-dot': '#E08A00',
+          'ok-fg': '#08703F',
+          'ok-bg': '#E8F5EE',
+          'ok-dot': '#12A150',
+          'chk-fg': '#2F4A7A',
+          'chk-bg': '#EEF2F8',
+        },
         ink: {
           DEFAULT: '#1C1A17',
           soft: '#33302B',

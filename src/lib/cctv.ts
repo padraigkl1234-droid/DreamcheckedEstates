@@ -2,9 +2,11 @@
 // worked out from what's been logged — with rules of its own.
 //
 //   * Health starts at 100%.
-//   * A camera down takes 5, a camera issue 3. Each is logged against a
-//     named camera and stays until that camera is logged as restored, which
-//     clears everything open on it at once.
+//   * A camera offline ("down") takes 5, a degraded camera ("issue") 3. Each
+//     is logged against a named camera and stays until that camera is logged
+//     as restored, which clears everything open on it at once.
+//   * A camera counts once, at its worst: several reports on one camera are
+//     one open fault, so degraded and then offline costs 5, not 8.
 //   * Every calendar day needs a daily check. A day with none logged by
 //     midnight costs 5. Missed days add up until a check is logged, and
 //     logging one gives all of them back. Today never counts against you
@@ -22,6 +24,35 @@ import type { EditRecord } from '@/lib/healthEdits';
 
 export type CctvEventType = 'down' | 'issue' | 'restored' | 'check';
 
+export type FaultPriority = 'normal' | 'high' | 'urgent';
+export type CheckResult = 'ok' | 'issues';
+
+export interface CctvPhoto {
+  url: string;
+  /** Where it sits in Storage, so it can be found again. */
+  path: string;
+  name?: string;
+}
+
+/** What can be wrong with a camera. The ids are stored; labels may change. */
+export const FAULT_TYPES: { id: string; label: string }[] = [
+  { id: 'nopic', label: 'No picture' },
+  { id: 'intermittent', label: 'Intermittent' },
+  { id: 'quality', label: 'Poor image / focus' },
+  { id: 'obstructed', label: 'Obstructed' },
+  { id: 'norec', label: 'Not recording' },
+  { id: 'ptz', label: 'PTZ not moving' },
+  { id: 'damage', label: 'Physical damage' },
+];
+export const faultTypeLabel = (id: string) => FAULT_TYPES.find((t) => t.id === id)?.label ?? id;
+
+export const PRIORITY_LABEL: Record<FaultPriority, string> = {
+  normal: 'Normal',
+  high: 'High — public area',
+  urgent: 'Urgent — event today',
+};
+export const PRIORITY_RANK: Record<FaultPriority, number> = { normal: 0, high: 1, urgent: 2 };
+
 export interface CctvEvent {
   id: string;
   teamId: string;
@@ -35,6 +66,15 @@ export interface CctvEvent {
   /** On a restore: the downs and issues it closes. */
   restores?: string[];
   note?: string;
+  /** On a down or an issue: what's wrong, from FAULT_TYPES. */
+  faultTypes?: string[];
+  priority?: FaultPriority;
+  contractorNotified?: boolean;
+  contractorName?: string;
+  jobReference?: string;
+  photos?: CctvPhoto[];
+  /** On a daily check: whether every camera was recording. */
+  checkResult?: CheckResult;
   createdAt: number;
   createdBy: string;
   createdByName: string;
@@ -45,8 +85,8 @@ export interface CctvEvent {
 export const CCTV_HIT = { down: 5, issue: 3, missedCheck: 5 };
 
 export const CCTV_LABEL: Record<CctvEventType, string> = {
-  down: 'Camera down',
-  issue: 'Camera issue',
+  down: 'Offline',
+  issue: 'Degraded',
   restored: 'Restored',
   check: 'Daily check',
 };
@@ -80,16 +120,31 @@ export function dayStart(index: number): number {
 export interface CameraFaults {
   camera: string;
   key: string;
+  /** Every open report on the camera, oldest first. Together they're one fault. */
   items: CctvEvent[];
+  /** What it costs: its worst status, counted once. */
   points: number;
+  /** Its worst status: offline if any report says so. */
+  status: 'down' | 'issue';
+  /** When the fault was first reported. */
+  since: number;
+  /** The newest note on it, if any. */
+  latestNote: string | null;
+  /** Fault types across its reports, newest report's first. */
+  faultTypes: string[];
+  /** The highest priority given on any of its reports. */
+  priority: FaultPriority;
+  /** It went wrong again after an earlier restore, or a note says it was repaired. */
+  repeat: boolean;
 }
 
 export interface CctvState {
   health: number;
   /** Downs and issues not yet restored, oldest first. */
   open: CctvEvent[];
-  /** The same, grouped by camera. Cameras that are down come first. */
+  /** The same, grouped by camera into one fault each, longest open first. */
   cameras: CameraFaults[];
+  /** Cameras offline, and cameras degraded (but not offline). */
   downCount: number;
   issueCount: number;
   /** Days since the last check that ended without one. */
@@ -114,14 +169,33 @@ export function cctvStateAt(allEvents: CctvEvent[], now: number): CctvState {
   const groups = new Map<string, CameraFaults>();
   for (const e of open) {
     const key = cameraKey(e.camera);
-    const g = groups.get(key) ?? { camera: (e.camera ?? '').trim() || 'Unnamed camera', key, items: [], points: 0 };
+    const g: CameraFaults = groups.get(key) ?? {
+      camera: (e.camera ?? '').trim() || 'Unnamed camera',
+      key,
+      items: [],
+      points: 0,
+      status: 'issue',
+      since: e.at,
+      latestNote: null,
+      faultTypes: [],
+      priority: 'normal',
+      repeat: false,
+    };
     g.items.push(e);
-    g.points += cctvPoints(e);
+    g.points = Math.max(g.points, cctvPoints(e));
+    if (e.type === 'down') g.status = 'down';
+    if (e.note?.trim()) g.latestNote = e.note.trim();
+    g.faultTypes = [...new Set([...(e.faultTypes ?? []), ...g.faultTypes])];
+    if (e.priority && PRIORITY_RANK[e.priority] > PRIORITY_RANK[g.priority]) g.priority = e.priority;
     groups.set(key, g);
   }
-  const cameras = [...groups.values()].sort(
-    (a, b) => Number(b.items.some((i) => i.type === 'down')) - Number(a.items.some((i) => i.type === 'down')) || a.items[0].at - b.items[0].at
-  );
+  for (const g of groups.values()) {
+    g.repeat =
+      events.some((e) => e.type === 'restored' && cameraKey(e.camera) === g.key && e.at <= g.since) ||
+      g.items.some((i) => /\brepair/i.test(i.note ?? ''));
+  }
+  // Longest open first.
+  const cameras = [...groups.values()].sort((a, b) => a.since - b.since);
 
   // Missed checks: whole days since the last check (or since tracking began)
   // that have already ended.
@@ -136,13 +210,13 @@ export function cctvStateAt(allEvents: CctvEvent[], now: number): CctvState {
   }
   const checkedToday = [...events].reverse().find((e) => e.type === 'check' && dayIndex(e.at) === today) ?? null;
 
-  const lost = open.reduce((n, e) => n + cctvPoints(e), 0) + missedDays * CCTV_HIT.missedCheck;
+  const lost = cameras.reduce((n, c) => n + c.points, 0) + missedDays * CCTV_HIT.missedCheck;
   return {
     health: Math.max(0, Math.min(100, 100 - lost)),
     open,
     cameras,
-    downCount: open.filter((e) => e.type === 'down').length,
-    issueCount: open.filter((e) => e.type === 'issue').length,
+    downCount: cameras.filter((c) => c.status === 'down').length,
+    issueCount: cameras.filter((c) => c.status === 'issue').length,
     missedDays,
     missedFrom,
     checkedToday,
@@ -232,8 +306,8 @@ export function cctvLogRows(entries: CctvLogEntry[]): LogRow[] {
     return {
       at: e.at,
       kind: CCTV_LABEL[e.type],
-      zone: e.camera ?? '',
-      notes: e.note ?? '',
+      zone: e.type === 'check' ? 'All cameras' : e.camera ?? '',
+      notes: eventDetails(e).concat(e.note ? [e.note] : []).join(' · '),
       by: e.createdByName,
       loggedAt: e.createdAt,
       ...(e.edits?.length ? { edits: e.edits } : {}),
@@ -241,6 +315,43 @@ export function cctvLogRows(entries: CctvLogEntry[]): LogRow[] {
       after: l.after,
     };
   });
+}
+
+/** The structured details of a report, as short phrases, for the log and exports. */
+export function eventDetails(e: CctvEvent): string[] {
+  const out: string[] = [];
+  if (e.faultTypes?.length) out.push(e.faultTypes.map(faultTypeLabel).join(', '));
+  if (e.priority && e.priority !== 'normal') out.push(`${e.priority === 'urgent' ? 'Urgent' : 'High'} priority`);
+  if (e.checkResult) out.push(e.checkResult === 'ok' ? 'All cameras recording' : 'Issues found');
+  if (e.contractorNotified || e.contractorName || e.jobReference) {
+    const who = e.contractorName ? ` (${e.contractorName})` : '';
+    const ref = e.jobReference ? `, job ${e.jobReference}` : '';
+    out.push(`${e.contractorNotified ? 'Contractor notified' : 'Contractor'}${who}${ref}`);
+  }
+  if (e.photos?.length) out.push(`${e.photos.length} photo${e.photos.length === 1 ? '' : 's'}`);
+  return out;
+}
+
+/** Contractors named before, most recent first, for the form's suggestions. */
+export function knownContractors(events: CctvEvent[]): string[] {
+  const seen = new Map<string, { name: string; at: number }>();
+  for (const e of events) {
+    const name = e.contractorName?.trim();
+    if (!name) continue;
+    const k = name.toLowerCase();
+    const prev = seen.get(k);
+    if (!prev || prev.at < e.at) seen.set(k, { name, at: e.at });
+  }
+  return [...seen.values()].sort((a, b) => b.at - a.at).map((v) => v.name);
+}
+
+/** A span of time as "45m", "19h 52m" or "2d 4h". */
+export function formatSpan(ms: number): string {
+  const m = Math.max(0, Math.floor(ms / 60_000));
+  if (m < 60) return `${m}m`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ${m % 60}m`;
+  return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
 /** Every camera named before, most recent first, for the form's suggestions. */

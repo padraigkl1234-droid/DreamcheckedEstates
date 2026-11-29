@@ -278,6 +278,17 @@ service cloud.firestore {
     // worked out on the client. Team-readable; anyone but a viewer can log;
     // edits and deletes work as on the Fire Panel.
     match /cctvEvents/{id} {
+      // The optional details on a report (what's wrong, priority, contractor,
+      // photos, the daily check's result), when present, are the right shape.
+      function cctvDetailsOk(d) {
+        return (!('faultTypes' in d) || (d.faultTypes is list && d.faultTypes.size() <= 10)) &&
+          (!('priority' in d) || d.priority in ['normal', 'high', 'urgent']) &&
+          (!('contractorNotified' in d) || d.contractorNotified is bool) &&
+          (!('contractorName' in d) || (d.contractorName is string && d.contractorName.size() <= 120)) &&
+          (!('jobReference' in d) || (d.jobReference is string && d.jobReference.size() <= 60)) &&
+          (!('photos' in d) || (d.photos is list && d.photos.size() <= 6)) &&
+          (!('checkResult' in d) || d.checkResult in ['ok', 'issues']);
+      }
       allow read: if isMasterAdmin() || inMyTeam(resource.data.teamId);
       allow create: if isMasterAdmin() || (
         inMyTeam(request.resource.data.teamId) &&
@@ -289,7 +300,8 @@ service cloud.firestore {
         request.resource.data.at is number &&
         request.resource.data.at <= request.time.toMillis() + 60000 &&
         (!(request.resource.data.type in ['down', 'issue', 'restored']) || request.resource.data.camera is string) &&
-        (request.resource.data.type != 'restored' || (request.resource.data.restores is list && request.resource.data.restores.size() > 0))
+        (request.resource.data.type != 'restored' || (request.resource.data.restores is list && request.resource.data.restores.size() > 0)) &&
+        cctvDetailsOk(request.resource.data)
       );
       // An edit, by whoever filed it (not a viewer) or a commander. Only the
       // report's own details may change, its type only within its family,
@@ -299,7 +311,11 @@ service cloud.firestore {
         isMasterAdmin() || isCommanderOf(resource.data.teamId) ||
         (inMyTeam(resource.data.teamId) && resource.data.createdBy == request.auth.uid && myRank() != 'viewer')
       ) &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['type', 'camera', 'note', 'at', 'points', 'edits']) &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'type', 'camera', 'note', 'at', 'points', 'edits',
+          'faultTypes', 'priority', 'contractorNotified', 'contractorName', 'jobReference', 'photos', 'checkResult'
+        ]) &&
+        cctvDetailsOk(request.resource.data) &&
         (resource.data.type in ['down', 'issue']
           ? request.resource.data.type in ['down', 'issue']
           : request.resource.data.type == resource.data.type) &&

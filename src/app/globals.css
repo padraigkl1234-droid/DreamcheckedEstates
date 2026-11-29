@@ -245,21 +245,3 @@
 }
 .fp-float { animation: fp-float 3.6s ease-in-out infinite; }
 
-/* --- CCTV camera illustration --------------------------------------------- */
-/* The camera pans slowly on its bracket and its eye glances about. Both stop
-   when health is critical, and under reduced motion. */
-@keyframes cctv-pan {
-  0%, 100% { transform: rotate(-4deg); }
-  50% { transform: rotate(5deg); }
-}
-.cctv-pan {
-  transform-box: view-box;
-  transform-origin: 92px 90px;
-  animation: cctv-pan 7s ease-in-out infinite;
-}
-@keyframes cctv-look {
-  0%, 30%, 100% { transform: translate(0, 0); }
-  40%, 60% { transform: translate(-4px, 1px); }
-  70%, 90% { transform: translate(3px, -2px); }
-}
-.cctv-look { animation: cctv-look 6s ease-in-out infinite; }

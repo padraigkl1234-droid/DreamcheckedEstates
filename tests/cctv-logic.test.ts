@@ -46,25 +46,49 @@ describe('cameras down and with issues', () => {
     const other = ev('issue', t(2, 10), { camera: 'Cam 7' });
     const r = ev('restored', t(2, 12), { camera: 'Cam 4', restores: [d.id, i.id] });
     const events = [ev('check', t(2, 8)), d, i, other, r];
-    expect(health(events, t(2, 11))).toBe(89);
+    // Cam 4 counts once at its worst (5), Cam 7 is degraded (3).
+    expect(health(events, t(2, 11))).toBe(92);
     expect(health(events, t(2, 12))).toBe(97);
     const s = cctvStateAt(events, t(2, 13));
     expect(s.cameras.map((c) => c.camera)).toEqual(['Cam 7']);
   });
 
-  it('groups by camera regardless of spacing and case, cameras that are down first', () => {
+  it('groups by camera regardless of spacing and case, longest open first', () => {
     const events = [
       ev('check', t(2, 8)),
       ev('issue', t(2, 9), { camera: 'Gate' }),
-      ev('issue', t(2, 9, 5), { camera: 'Cam 4' }),
-      ev('down', t(2, 9, 10), { camera: ' cam 4' }),
+      ev('issue', t(2, 9, 5), { camera: 'Cam 4', note: 'Flickering', priority: 'high', faultTypes: ['intermittent'] }),
+      ev('down', t(2, 9, 10), { camera: ' cam 4', faultTypes: ['nopic'] }),
     ];
     const s = cctvStateAt(events, t(2, 10));
-    expect(s.cameras.map((c) => [c.camera, c.items.length, c.points])).toEqual([
-      ['Cam 4', 2, 8],
-      ['Gate', 1, 3],
+    expect(s.cameras.map((c) => [c.camera, c.items.length, c.points, c.status])).toEqual([
+      ['Gate', 1, 3, 'issue'],
+      ['Cam 4', 2, 5, 'down'],
     ]);
-    expect([s.downCount, s.issueCount]).toEqual([1, 2]);
+    const cam4 = s.cameras[1];
+    expect([cam4.since, cam4.latestNote, cam4.priority, cam4.faultTypes]).toEqual([t(2, 9, 5), 'Flickering', 'high', ['nopic', 'intermittent']]);
+    // One camera offline, one degraded.
+    expect([s.downCount, s.issueCount]).toEqual([1, 1]);
+  });
+
+  it('counts one camera once, at its worst status', () => {
+    const base = [ev('check', t(2, 8)), ev('issue', t(2, 9), { camera: 'Cam 4' })];
+    expect(health(base, t(2, 10))).toBe(97);
+    // A second degraded report on it changes nothing; going offline costs 2 more.
+    expect(health([...base, ev('issue', t(2, 9, 30), { camera: 'cam 4' })], t(2, 10))).toBe(97);
+    expect(health([...base, ev('down', t(2, 9, 30), { camera: 'Cam 4' })], t(2, 10))).toBe(95);
+  });
+
+  it('flags a fault that came back after a repair', () => {
+    const d1 = ev('down', t(2, 9), { camera: 'Cam 4' });
+    const events = [ev('check', t(2, 8)), d1, ev('restored', t(2, 11), { camera: 'Cam 4', restores: [d1.id] }), ev('issue', t(2, 15), { camera: 'Cam 4' }), ev('issue', t(2, 16), { camera: 'Gate' })];
+    const s = cctvStateAt(events, t(2, 17));
+    expect(s.cameras.map((c) => [c.camera, c.repeat])).toEqual([
+      ['Cam 4', true],
+      ['Gate', false],
+    ]);
+    const noted = cctvStateAt([ev('down', t(2, 9), { camera: 'Lift', note: 'Was repaired last week, gone again' })], t(2, 10));
+    expect(noted.cameras[0].repeat).toBe(true);
   });
 
   it('a restore naming nothing open changes nothing', () => {
@@ -158,7 +182,18 @@ describe('the log', () => {
     const rows = cctvLogRows(log);
     expect(rows[0].kind).toBe('Check missed');
     expect(rows[0].by).toBe('Automatic');
-    expect(rows.find((r) => r.kind === 'Camera down')?.zone).toBe('Cam 4');
+    expect(rows.find((r) => r.kind === 'Offline')?.zone).toBe('Cam 4');
+    expect(rows.find((r) => r.kind === 'Daily check')?.zone).toBe('All cameras');
+  });
+
+  it('puts the structured details in the export notes', () => {
+    const rows = cctvLogRows(
+      buildCctvLog(
+        [ev('issue', t(2, 9), { camera: 'Gate', note: 'Cutting out', faultTypes: ['intermittent', 'norec'], priority: 'urgent', contractorNotified: true, contractorName: 'Acme', jobReference: 'J-12', photos: [{ url: 'u', path: 'p' }] })],
+        t(2, 10)
+      )
+    );
+    expect(rows[0].notes).toBe('Intermittent, Not recording · Urgent priority · Contractor notified (Acme), job J-12 · 1 photo · Cutting out');
   });
 
   it('suggests cameras already used, newest first, without duplicates', () => {
