@@ -42,7 +42,6 @@ export const SITE_ZONES: SiteZone[] = [
   // Frontage / peripheral buildings (sit north of the boundary, still clickable)
   { label: 'Cinema', x: 30, y: 44, w: 84, h: 34, tone: 'building' },
   { label: 'Cinque Ports', x: 143, y: 52, w: 84, h: 50, tone: 'building' },
-  { label: 'Ballroom', x: 33, y: 146, w: 66, h: 46, tone: 'building' },
   { label: 'Boardroom', x: 33, y: 198, w: 66, h: 34, tone: 'building', labelSize: 6.5 },
   { label: 'Hall by the Sea', x: 52, y: 264, w: 58, h: 82, tone: 'building', labelSize: 7, labelLines: ['Hall by', 'the Sea'] },
   // Toilet blocks, each named for the venue it serves. Same trick as the
@@ -51,13 +50,17 @@ export const SITE_ZONES: SiteZone[] = [
   // Food Court oval) so that square resolves to the toilet rather than the
   // space around it. Tasks pin to them like any other zone, which is what
   // gives each one its own light on the Location Status board.
-  { label: 'Ballroom Toilets', x: 5, y: 160, w: 40, h: 30, tone: 'building', labelSize: 5.2, labelLines: ['Ballroom', 'Toilets'] },
+  { label: 'Ballroom Toilets', x: 9, y: 157, w: 36, h: 32, tone: 'building', labelSize: 5.2, labelLines: ['Ballroom', 'Toilets'] },
   { label: 'Ingress Toilets', x: 405, y: 160, w: 40, h: 30, tone: 'building', labelSize: 5.5, labelLines: ['Ingress', 'Toilets'] },
   { label: 'Concourse Toilets', x: 105, y: 210, w: 40, h: 30, tone: 'building', labelSize: 5.2, labelLines: ['Concourse', 'Toilets'] },
   { label: 'VIP Toilets', x: 155, y: 462, w: 40, h: 30, tone: 'building', labelSize: 5.5, labelLines: ['VIP', 'Toilets'] },
   { label: 'Food Court Toilets', x: 255, y: 460, w: 40, h: 30, tone: 'building', labelSize: 5.2, labelLines: ['Food Court', 'Toilets'] },
   { label: 'Shed Toilets', x: 555, y: 360, w: 40, h: 30, tone: 'building', labelSize: 5.5, labelLines: ['Shed', 'Toilets'] },
   { label: 'Teddy & Betty / Ark Toilets', x: 655, y: 360, w: 40, h: 30, tone: 'building', labelSize: 5.2, labelLines: ['T&B / Ark', 'Toilets'] },
+  // The Ballroom, with its toilets inside it. Listed after the toilet blocks
+  // so the square the toilets stand on still resolves to them; the rest of
+  // the building resolves to the Ballroom.
+  { label: 'Ballroom', x: 3, y: 151, w: 157, h: 44, tone: 'building' },
   // Operational areas
   { label: 'Concourse', x: 116, y: 240, w: 50, h: 44, tone: 'area', labelSize: 6.5 },
   { label: 'Arcade', x: 170, y: 154, w: 150, h: 46, tone: 'area' },
