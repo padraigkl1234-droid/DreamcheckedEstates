@@ -43,7 +43,8 @@ export const SITE_ZONES: SiteZone[] = [
   { label: 'Cinema', x: 30, y: 44, w: 84, h: 34, tone: 'building' },
   { label: 'Cinque Ports', x: 143, y: 52, w: 84, h: 50, tone: 'building' },
   { label: 'Boardroom', x: 33, y: 198, w: 66, h: 34, tone: 'building', labelSize: 6.5 },
-  { label: 'Hall by the Sea', x: 52, y: 264, w: 58, h: 82, tone: 'building', labelSize: 7, labelLines: ['Hall by', 'the Sea'] },
+  { label: 'Greenrooms', x: 51, y: 256, w: 48, h: 40, tone: 'building', labelSize: 6.5 },
+  { label: 'Hall by the Sea', x: 51, y: 306, w: 48, h: 78, tone: 'building', labelSize: 7, labelLines: ['Hall by', 'the Sea'] },
   // Toilet blocks, each named for the venue it serves. Same trick as the
   // food-court outlets below: small boxes sat on a single grid square's
   // middle, listed *before* the bigger areas they stand in (the Arcade, the
