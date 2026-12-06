@@ -62,6 +62,8 @@ import { loadPhotosForPdf } from '@/lib/pdfPhotos';
 import { InvictusSelect } from '@/components/InvictusSelect';
 import { ReportsView, type ReportDraft } from '@/components/ReportsView';
 import { PersonalTodoCard } from '@/components/PersonalTodoCard';
+import { pageAllowed } from '@/lib/appScope';
+import { SafetySystemsCard, useSafetySummary } from '@/components/SafetySystemsCard';
 import { Pinwheel } from '@/components/icons/Pinwheel';
 import { AppSidebar, AppMobileNav, NAV_ITEMS, type PageKey } from '@/components/AppSidebar';
 import {
@@ -1179,37 +1181,31 @@ function EventModeBanner() {
 function Dashboard({
   tasks,
   archivedTasks,
-  compliances,
-  events,
   animateCardsIn = false,
   onCardsRevealed,
-  onToggleMeeting,
 }: {
   tasks: Task[];
   archivedTasks: Task[];
-  compliances: ComplianceItem[];
-  events: CalendarEvent[];
   animateCardsIn?: boolean;
   onCardsRevealed?: () => void;
-  onToggleMeeting: (id: string, date: string) => void;
 }) {
   const { user } = useAuth();
+  const { fire, cctv } = useSafetySummary();
 
   // Tell the parent once the staggered reveal has finished so re-mounting
   // this component later in the same session (switching tabs and back) won't replay it.
   useEffect(() => {
     if (!animateCardsIn) return;
-    // Reveal indices 0–6: greeting, KPI row, chart, compliance, recent tasks,
-    // meetings, to-do list. Short by one and the parent calls the reveal done
-    // while the last card is still animating in.
-    const cardCount = 7;
+    // Reveal indices 0–5: greeting, KPI row, chart, safety systems, recent
+    // tasks, to-do list.
+    const cardCount = 6;
     const totalMs = (cardCount - 1) * CARD_REVEAL_STEP_MS + CARD_REVEAL_DURATION_MS;
     const timeout = setTimeout(() => onCardsRevealed?.(), totalMs);
     return () => clearTimeout(timeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [animateCardsIn]);
 
-  // Overall task completion — tasks only (active list + archived), not compliances.
+  // Overall task completion — the active list and the archive.
   const overallTasks = [...tasks, ...archivedTasks];
   const completedItems = overallTasks.filter((t) => t.status === 'Completed').length;
   const totalItems = overallTasks.length;
@@ -1219,23 +1215,10 @@ function Dashboard({
   // Firestore snapshots don't preserve insertion order, so sort by createdAt.
   const recentTasks = [...tasks].sort((a, b) => (a.createdAt ?? 0) - (b.createdAt ?? 0)).slice(-4).reverse();
 
-  const outstandingCompliances = getOutstandingCompliances(compliances);
-  const upcomingCompliances = outstandingCompliances.slice(0, 4);
-  const overdueComplianceCount = outstandingCompliances.filter((c) => c.daysUntilDue < 0).length;
-
-  const timeline = useMemo(
-    () => buildCompletionTimeline(tasks, archivedTasks, compliances),
-    [tasks, archivedTasks, compliances]
-  );
-
   const todayStr = useMemo(() => toDateInputValue(new Date()), []);
-  const todaysMeetings = events
-    .filter((ev) => getOccurrencesInRange(ev, todayStr, todayStr).length > 0)
-    .sort((a, b) => {
-      const byTime = (a.time || '99:99').localeCompare(b.time || '99:99');
-      if (byTime !== 0) return byTime;
-      return PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority];
-    });
+  const overdueTasks = tasks.filter((t) => t.status !== 'Completed' && !!t.dueDate && t.dueDate < todayStr).length;
+
+  const timeline = useMemo(() => buildCompletionTimeline(tasks, archivedTasks, []), [tasks, archivedTasks]);
 
   // "FRIDAY 9 OCTOBER" / "Good afternoon, Padraig" — rendered after mount so
   // the server and the browser can't disagree about the hour.
@@ -1244,18 +1227,22 @@ function Dashboard({
   const firstName = (user?.displayName || user?.email || '').split(/[\s@]/)[0];
   const partOfDay = !now ? '' : now.getHours() < 12 ? 'morning' : now.getHours() < 18 ? 'afternoon' : 'evening';
 
-  const allClear = outstandingCompliances.length === 0;
+  // What needs attention: overdue tasks, and either safety system below healthy.
+  const attention = [
+    overdueTasks ? `${overdueTasks} task${overdueTasks === 1 ? '' : 's'} overdue` : '',
+    fire.show && fire.band !== 'healthy' ? `fire panel at ${fire.health}%` : '',
+    cctv.show && cctv.band !== 'healthy' ? `CCTV at ${cctv.health}%` : '',
+  ].filter(Boolean);
+  const allClear = attention.length === 0;
 
   return (
     <div className="flex flex-col gap-[18px]">
-      <EventModeBanner />
-
       {/* Header row */}
       <Reveal index={0} animate={animateCardsIn}>
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[13px] font-bold uppercase tracking-[0.08em] text-ink-dim">
-              {now ? now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : '\u00a0'}
+              {now ? now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }) : ' '}
             </p>
             <h1 className="mt-1 text-[30px] font-extrabold leading-[1.1] tracking-[-0.03em] text-ink max-md:text-[24px]">
               {partOfDay ? `Good ${partOfDay}${firstName ? `, ${firstName}` : ''}` : 'Dashboard'}
@@ -1268,20 +1255,16 @@ function Dashboard({
               >
                 {allClear ? 'All systems nominal' : 'Attention needed'}
               </span>
-              <span className="text-[15px] font-semibold text-ink-muted">
-                {allClear
-                  ? 'nothing outstanding'
-                  : `${outstandingCompliances.length} compliance item${outstandingCompliances.length === 1 ? '' : 's'} outstanding`}
-              </span>
+              <span className="text-[15px] font-semibold text-ink-muted">{allClear ? 'nothing outstanding' : attention.join(' · ')}</span>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
             <Link
-              href="/jarvis-tracker?page=calendar"
+              href="/jarvis-tracker?page=sitemap"
               className="rounded-[10px] border border-line bg-card px-[18px] py-3 text-sm font-bold text-ink transition-colors duration-[120ms] hover:bg-line-row"
             >
-              Open calendar
+              Open site map
             </Link>
             <Link
               href="/jarvis-tracker?page=tasks"
@@ -1305,7 +1288,7 @@ function Dashboard({
           </div>
           <KpiCard label="Completed" value={String(completedItems)} caption="tasks completed" />
           <KpiCard label="Outstanding" value={String(outstandingItems)} caption="still open" />
-          <KpiCard label="Overdue" value={String(overdueComplianceCount)} caption="compliance items" valueClassName="text-danger" />
+          <KpiCard label="Overdue" value={String(overdueTasks)} caption="tasks past due" valueClassName={overdueTasks ? 'text-danger' : 'text-ink'} />
         </div>
       </Reveal>
 
@@ -1346,87 +1329,15 @@ function Dashboard({
               )}
             </Card>
           </Reveal>
-
-          <Reveal index={6} animate={animateCardsIn}>
-            <PersonalTodoCard />
-          </Reveal>
         </div>
 
         <div className="flex flex-col gap-4">
           <Reveal index={3} animate={animateCardsIn}>
-            <Card title="Compliance countdown">
-              {upcomingCompliances.length === 0 ? (
-                <div className="flex items-center gap-4 py-2">
-                  <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-ok-tint text-[26px] font-extrabold text-ok-deep">
-                    0
-                  </span>
-                  <div className="min-w-0">
-                    <p className="text-[17px] font-extrabold text-ink">You&apos;re all clear</p>
-                    <p className="text-sm font-semibold text-ink-dim">No outstanding compliance items.</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="-mx-[26px] -mb-[22px] mt-1">
-                  {upcomingCompliances.map(({ item, daysUntilDue, urgency }, i) => (
-                    <div
-                      key={item.id}
-                      className={`flex items-center justify-between gap-3 px-[26px] py-[18px] ${i > 0 ? 'border-t border-line-row' : ''}`}
-                    >
-                      <div className="min-w-0">
-                        <p className="truncate text-[15px] font-bold text-ink">{item.name}</p>
-                        <p className="text-[13px] font-semibold text-ink-dim">Due {item.nextDueDate || '—'}</p>
-                      </div>
-                      <span className={`shrink-0 rounded-full border px-2.5 py-1 text-xs font-bold ${URGENCY_STYLES[urgency]}`}>
-                        {formatDueIn(daysUntilDue)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </Card>
+            <SafetySystemsCard fire={fire} cctv={cctv} />
           </Reveal>
 
           <Reveal index={5} animate={animateCardsIn}>
-            <div className="flex h-full flex-col rounded-2xl bg-card px-[26px] py-[22px] max-md:px-4">
-              <p className="text-[19px] font-extrabold text-ink">Today&apos;s meetings</p>
-              {todaysMeetings.length === 0 ? (
-                <div className="mt-auto pt-8">
-                  <p className="text-[30px] font-extrabold leading-tight text-ink">Free day.</p>
-                  <p className="mt-1 text-sm font-semibold text-ink-dim">No meetings scheduled today.</p>
-                  <Link href="/jarvis-tracker?page=calendar" className="mt-3 inline-block text-sm font-extrabold text-ink hover:underline">
-                    Schedule one →
-                  </Link>
-                </div>
-              ) : (
-                <div className="mt-3 flex flex-col gap-2">
-                  {todaysMeetings.map((ev) => {
-                    const done = ev.completedDates?.includes(todayStr) ?? false;
-                    return (
-                      <button
-                        key={ev.id}
-                        onClick={() => onToggleMeeting(ev.id, todayStr)}
-                        className="flex items-start gap-2.5 rounded-[10px] bg-ink/[0.04] px-3 py-2.5 text-left transition-colors hover:bg-ink/[0.07]"
-                        title={done ? 'Mark as not done' : 'Mark as done'}
-                      >
-                        {done ? (
-                          <CheckCircle2 className="mt-0.5 h-[18px] w-[18px] shrink-0 text-ink" />
-                        ) : (
-                          <Circle className="mt-0.5 h-[18px] w-[18px] shrink-0 text-ink-placeholder" />
-                        )}
-                        <span className="min-w-0 flex-1">
-                          <span className={`block text-[15px] font-bold text-ink ${done ? 'line-through opacity-60' : ''}`}>
-                            {ev.title}
-                          </span>
-                          <span className="block text-[13px] font-semibold text-ink-dim">
-                            {ev.time ? formatDisplayTime(ev.time) : 'All day'}
-                          </span>
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <PersonalTodoCard />
           </Reveal>
         </div>
       </div>
@@ -6451,11 +6362,14 @@ function InvictusTracker() {
 
   // If the current page gets disabled for this team, fall back to the dashboard.
   useEffect(() => {
+    if (!user) return; // isMaster isn't known until the user is
     const item = NAV_ITEMS.find((n) => n.key === activePage);
-    if (item?.feature && !isMaster && !featureEnabled(myTeam?.features, item.feature)) {
+    // Pages switched off app-wide (lib/appScope) go the same way, for
+    // everyone, the master included.
+    if (!pageAllowed(activePage, isMaster) || (item?.feature && !isMaster && !featureEnabled(myTeam?.features, item.feature))) {
       setActivePage('dashboard');
     }
-  }, [activePage, myTeam?.features, isMaster]);
+  }, [activePage, myTeam?.features, isMaster, user]);
 
   // All task mutations write straight to the shared `tasks` collection; the
   // live subscriptions above reflect them back into local state (for everyone
@@ -6745,18 +6659,12 @@ function InvictusTracker() {
           <AppSidebar activePage={activePage} onNavigate={setActivePage} user={user} syncStatus={syncStatus} syncError={syncError} isAdmin={isAdmin} features={myTeam?.features} isMaster={isMaster} />
           <main className="flex-1 overflow-y-auto bg-invictus-base px-9 py-[30px] max-md:px-4 max-md:py-5">
             {activePage === 'dashboard' && (
-              <Dashboard
-                tasks={tasks}
-                archivedTasks={archivedTasks}
-                compliances={compliances}
-                events={events}
-                onToggleMeeting={handleToggleMeeting}
-              />
+              <Dashboard tasks={tasks} archivedTasks={archivedTasks} />
             )}
             {activePage === 'calendar' && (
               <CalendarPage events={events} onAdd={handleAddEvent} onDelete={handleDeleteEvent} />
             )}
-            {activePage === 'admin' && isAdmin && user && (
+            {activePage === 'admin' && isMaster && user && (
               <AdminPage team={team} user={user} isMaster={isMaster} />
             )}
             {activePage === 'shows' && (

@@ -874,13 +874,6 @@ function TemplateBuilder({
         ))}
       </div>
 
-      <p className="rounded-xl border border-neutral-400/20 bg-invictus-base/40 p-4 text-[11px] text-neutral-500">
-        Assigning this to someone, one-off or on a repeating schedule, happens from{' '}
-        <Link href="/assignments" className="text-invictus-crimson-bright hover:underline">
-          Assignments
-        </Link>{' '}
-        once it&apos;s saved.
-      </p>
 
       {error && <p className="text-xs text-alert">{error}</p>}
 

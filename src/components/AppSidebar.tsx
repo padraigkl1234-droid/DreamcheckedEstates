@@ -58,6 +58,7 @@ import { usePreferences } from '@/components/PreferencesProvider';
 import { useT } from '@/components/LanguageProvider';
 import { featureEnabled, type TeamFeatures } from '@/lib/teams';
 import type { User } from '@/lib/firebase';
+import { pageAllowed } from '@/lib/appScope';
 
 export type PageKey =
   | 'dashboard'
@@ -162,7 +163,7 @@ export const NAV_GROUPS: NavGroup[] = [
     key: 'actions',
     labelKey: 'nav.group.actions',
     icon: ClipboardCheck,
-    items: ['checklists', 'inspections', 'estateRequests', 'audits', 'incidents', 'assignments', 'compliance'],
+    items: ['checklists', 'estateRequests', 'audits', 'incidents', 'assignments', 'compliance'],
   },
 ];
 
@@ -178,6 +179,7 @@ const NAV_LAYOUT: { key: PageKey | NavGroupKey; gapBefore?: boolean }[] = [
   { key: 'siteStatus' },
   { key: 'firePanel' },
   { key: 'cctv' },
+  { key: 'inspections' },
   { key: 'projectBoard' },
   { key: 'team' },
   { key: 'archive', gapBefore: true },
@@ -193,7 +195,8 @@ type NavLayoutEntry =
 // feature-gated entries need the team feature enabled (master sees all).
 export function getVisibleNavItems(isAdmin: boolean, features: TeamFeatures | undefined, isMaster: boolean) {
   return NAV_ITEMS.filter(
-    (item) => (!item.adminOnly || isAdmin) && (!item.feature || isMaster || featureEnabled(features, item.feature))
+    (item) =>
+      pageAllowed(item.key, isMaster) && (!item.adminOnly || isAdmin) && (!item.feature || isMaster || featureEnabled(features, item.feature))
   );
 }
 
@@ -202,7 +205,8 @@ export function getVisibleNavItems(isAdmin: boolean, features: TeamFeatures | un
 // inside it (e.g. every "Actions" page disabled for this team) is omitted
 // entirely rather than showing an empty header.
 function getVisibleNavLayout(isAdmin: boolean, features: TeamFeatures | undefined, isMaster: boolean): NavLayoutEntry[] {
-  const isVisible = (item: NavItem) => (!item.adminOnly || isAdmin) && (!item.feature || isMaster || featureEnabled(features, item.feature));
+  const isVisible = (item: NavItem) =>
+    pageAllowed(item.key, isMaster) && (!item.adminOnly || isAdmin) && (!item.feature || isMaster || featureEnabled(features, item.feature));
   const byKey = new Map(NAV_ITEMS.map((i) => [i.key, i] as const));
   const groupsByKey = new Map(NAV_GROUPS.map((g) => [g.key, g] as const));
   const entries: NavLayoutEntry[] = [];

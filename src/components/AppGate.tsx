@@ -8,6 +8,7 @@ import { useAuth } from '@/components/AuthProvider';
 import { useProfile } from '@/components/ProfileProvider';
 import { useT } from '@/components/LanguageProvider';
 import { isHotelTeam } from '@/lib/teams';
+import { isHiddenRoute } from '@/lib/appScope';
 
 // Gates the whole app: signed-out users see a login/signup screen; signed-in
 // users without a team enter a referral code to join theirs; everyone else
@@ -184,7 +185,13 @@ export function AppGate({ children }: { children: React.ReactNode }) {
     pathname === '/' ||
     (pathname === '/jarvis-tracker' &&
       (typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('page')));
-  const redirectTo = !ready
+  // A page that's been switched off (lib/appScope) sends everyone, master
+  // included, back to the dashboard. Hotel teams have their own app and
+  // aren't affected.
+  const hiddenHere = !!user && !hotel && isHiddenRoute(pathname);
+  const redirectTo = hiddenHere
+    ? '/jarvis-tracker?page=dashboard'
+    : !ready
     ? null
     : isMaster
       ? hotel && atRoot
@@ -208,5 +215,6 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   // Wait for the team doc before rendering either app, so a hotel team never
   // flashes (or starts loading) the estates dashboard.
   if (!isMaster && (teamLoading || redirectTo)) return <GateSpinner />;
+  if (hiddenHere) return <GateSpinner />;
   return <>{children}</>;
 }
