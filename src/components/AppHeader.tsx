@@ -20,7 +20,6 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
-  BedDouble,
   ChevronDown,
   LogOut,
   MoreHorizontal,
@@ -47,7 +46,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { getVisibleNavItems, NAV_GROUPS, type NavItem, type PageKey } from '@/components/AppSidebar';
-import { isHotelTeam, profileName } from '@/lib/teams';
+import { profileName } from '@/lib/teams';
 
 /** Tracker tabs address as ?page=<key>; everything else has its own route. */
 export function navHref(item: NavItem): string {
@@ -144,16 +143,10 @@ export function AppHeader() {
   const page = searchParams.get('page');
 
   const isAdmin = isMaster || profile?.rank === 'commander';
-  const hotelTeam = isHotelTeam(team);
 
-  // Everything this person can reach. The phone menu always offers the lot:
-  // it is the only way around on a phone, and the hub's own bars only exist
-  // on /hotel pages, so suppressing it stranded hotel-team users anywhere
-  // else in the app.
+  // Everything this person can reach.
   const allItems = getVisibleNavItems(isAdmin, team?.features, isMaster);
-  // The rail does step aside on a hotel team, because the hub carries its own
-  // navigation and the two would otherwise duplicate each other.
-  const items = hotelTeam ? [] : allItems;
+  const items = allItems;
 
   const pick = (from: NavItem[], keys: PageKey[]) =>
     keys.map((k) => from.find((i) => i.key === k)).filter((i): i is NavItem => !!i);
@@ -174,7 +167,7 @@ export function AppHeader() {
   const mobileMore = pick(allItems, MORE);
   // The group whose child is open — its items become the tabs along the top.
   const openGroup = groups.find((g) => g.items.some(isCurrent)) ?? null;
-  const hasNav = allItems.length > 0 || hotelTeam;
+  const hasNav = allItems.length > 0;
 
   // Publish whether the tab bar is showing, so --chrome-h (and therefore
   // every page's height) accounts for its 50px.
@@ -231,17 +224,11 @@ export function AppHeader() {
         {team && <span className="truncate text-[10px] font-normal uppercase tracking-widest text-muted-foreground">{team.name}</span>}
       </DropdownMenuLabel>
       <DropdownMenuSeparator />
-      {hotelTeam ? (
-        <DropdownMenuItem asChild>
-          <Link href="/hotel" className="cursor-pointer gap-2">Hotel hub</Link>
-        </DropdownMenuItem>
-      ) : (
-        <DropdownMenuItem asChild>
-          <Link href="/settings" className="cursor-pointer gap-2">
-            <SettingsIcon className="h-4 w-4" /> {t('nav.settings')}
-          </Link>
-        </DropdownMenuItem>
-      )}
+      <DropdownMenuItem asChild>
+        <Link href="/settings" className="cursor-pointer gap-2">
+          <SettingsIcon className="h-4 w-4" /> {t('nav.settings')}
+        </Link>
+      </DropdownMenuItem>
       {isMaster && (
         <DropdownMenuItem asChild>
           <Link href="/master" className="cursor-pointer gap-2">{t('nav.masterConsole')}</Link>
@@ -276,7 +263,7 @@ export function AppHeader() {
         <aside className="fixed inset-y-0 left-0 z-40 hidden w-[var(--rail-w)] flex-col items-center border-r border-line bg-header-bg pb-4 pt-4 md:flex">
           <RailTip label={team?.name ? `Invictus · ${team.name}` : 'Invictus'}>
             <Link
-              href={hotelTeam ? '/hotel' : '/jarvis-tracker'}
+              href="/jarvis-tracker"
               aria-label="INVICTUS home"
               className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-ink text-white transition-opacity hover:opacity-85 ${focusRing}`}
             >
@@ -288,8 +275,6 @@ export function AppHeader() {
               icon; the brand and the account cluster stay put. The padding
               leaves room for the active mark, which sits outside its button. */}
           <nav className="mt-5 flex min-h-0 w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto overflow-x-hidden px-[14px] py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {hotelTeam && <RailLink href="/hotel" label="Hotel hub" icon={BedDouble} on={pathname.startsWith('/hotel')} />}
-
             {primary.map((item) => (
               <RailLink key={item.key} href={navHref(item)} label={item.label} icon={item.icon} on={isCurrent(item)} />
             ))}
@@ -345,7 +330,7 @@ export function AppHeader() {
           doesn't show a strip of page above it. env() is 0 everywhere else. */}
       <header className="fixed left-0 right-0 top-0 z-40 border-b border-line bg-header-bg pt-[env(safe-area-inset-top)] md:hidden">
         <div className="flex h-16 items-center gap-3 px-4">
-          <Link href={hotelTeam ? '/hotel' : '/jarvis-tracker'} className="flex shrink-0 items-center gap-2.5" title="INVICTUS">
+          <Link href="/jarvis-tracker" className="flex shrink-0 items-center gap-2.5" title="INVICTUS">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-white">
               <Pinwheel className="h-[18px] w-[18px] animate-none" />
             </span>
@@ -402,7 +387,6 @@ export function AppHeader() {
             </button>
           </div>
           <nav className="flex-1 overflow-y-auto px-4 pb-10">
-            {hotelTeam && sheetLink('/hotel', 'Hotel hub', BedDouble, pathname.startsWith('/hotel'))}
             {mobilePrimary.map((item) => sheetLink(navHref(item), item.label, item.icon, isCurrent(item), item.key))}
             {mobileGroups.map((group) => (
               <div key={group.key} className="mt-4">

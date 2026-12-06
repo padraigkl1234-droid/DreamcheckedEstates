@@ -27,8 +27,6 @@ export const dynamic = 'force-dynamic';
 //   list                          — all teams + all users
 //   createTeam {name}             — create a new team with a fresh code
 //   regenCode {teamId}            — roll a team's referral code
-//   setModule {teamId, module}    — switch a team to the hotel hub ('hotel')
-//                                   or back to the estates app (null)
 //   moveUser {targetUid, teamId}  — move a user to another team
 //   block / unblock {targetUid}   — disable / re-enable an account's sign-in
 //   remove {targetUid, deleteData}— strip from shared tasks + delete user doc
@@ -119,27 +117,6 @@ async function migrateTaskTeamIds(db: Firestore) {
   await metaRef.set({ migratedTaskTeamIds: true, migratedTaskTeamIdsAt: Date.now() }, { merge: true });
 }
 
-// Hotel teams: everyone who joins gets a hotel role straight away, starting
-// as a housekeeper (the lowest-privilege role) until a manager changes it.
-// Existing roles are never overwritten, so re-joining keeps your role.
-async function ensureHotelStaff(db: Firestore, teamId: string, uid: string, fallbackName?: string) {
-  const team = (await db.collection('teams').doc(teamId).get()).data();
-  if (team?.module !== 'hotel') return;
-  const ref = db.collection('hotelStaff').doc(`${teamId}_${uid}`);
-  const existing = await ref.get();
-  if (existing.exists) return;
-  const user = (await db.collection('users').doc(uid).get()).data() ?? {};
-  await ref.set({
-    teamId,
-    uid,
-    // The user doc can lag a brand-new sign-in, so fall back to the token's name.
-    name: user.displayName || user.name || fallbackName || user.email || 'Unknown',
-    role: 'housekeeper',
-    active: true,
-    createdAt: Date.now(),
-  });
-}
-
 export async function POST(req: Request) {
   try {
     const authHeader = req.headers.get('authorization') ?? '';
@@ -195,13 +172,12 @@ export async function POST(req: Request) {
         { teamId: team.id, teamIds: FieldValue.arrayUnion(team.id) },
         { merge: true }
       );
-      await ensureHotelStaff(db, team.id, decoded.uid, decoded.name || decoded.email);
       return NextResponse.json({ ok: true, teamId: team.id, teamName: team.data().name });
     }
 
     // --- Team switching -------------------------------------------------
     // Moving between teams changes nothing but `users/{uid}.teamId`. Team
-    // data (board notes, closures, shows, reports, rooms) is stored against
+    // data (board notes, closures, shows, reports) is stored against
     // the team and stays with it; your tasks, archive and compliance are
     // stored against your uid and come with you. Nothing is deleted either
     // way, so this is safe to do as often as you like.
@@ -222,7 +198,7 @@ export async function POST(req: Request) {
       const docs = await Promise.all(ids.map((id) => db.collection('teams').doc(id).get()));
       const teams = docs
         .filter((d) => d.exists && !d.data()?.archived)
-        .map((d) => ({ id: d.id, name: (d.data()?.name as string) ?? 'Team', module: (d.data()?.module as string) ?? null }));
+        .map((d) => ({ id: d.id, name: (d.data()?.name as string) ?? 'Team' }));
       return NextResponse.json({ ok: true, teams, current: me.teamId ?? null });
     }
 
@@ -245,8 +221,7 @@ export async function POST(req: Request) {
         { teamId, teamIds: FieldValue.arrayUnion(teamId) },
         { merge: true }
       );
-      await ensureHotelStaff(db, teamId, decoded.uid, decoded.name || decoded.email);
-      return NextResponse.json({ ok: true, teamId, module: teamDoc.data()?.module ?? null });
+      return NextResponse.json({ ok: true, teamId });
     }
 
     // --- Rank management (master, or a commander managing their own team) ---
@@ -312,24 +287,6 @@ export async function POST(req: Request) {
       return NextResponse.json({ ok: true, referralCode: code });
     }
 
-    if (action === 'setModule') {
-      const teamId = typeof body.teamId === 'string' ? body.teamId : '';
-      const mod = body.module === 'hotel' ? 'hotel' : null;
-      if (!teamId) return NextResponse.json({ error: 'Missing teamId' }, { status: 400 });
-      if (teamId === DREAMLAND_TEAM_ID && mod) {
-        return NextResponse.json({ error: 'Dreamland stays on the estates app' }, { status: 403 });
-      }
-      const ref = db.collection('teams').doc(teamId);
-      if (!(await ref.get()).exists) return NextResponse.json({ error: 'No such team' }, { status: 404 });
-      await ref.set({ module: mod ?? FieldValue.delete() }, { merge: true });
-      // Give everyone already on the team a starting hotel role.
-      if (mod) {
-        const members = await db.collection('users').where('teamId', '==', teamId).get();
-        for (const m of members.docs) await ensureHotelStaff(db, teamId, m.id);
-      }
-      return NextResponse.json({ ok: true });
-    }
-
     if (action === 'archiveTeam') {
       const teamId = typeof body.teamId === 'string' ? body.teamId : '';
       const archived = body.archived === true;
@@ -387,7 +344,6 @@ export async function POST(req: Request) {
       if (!teamId) return NextResponse.json({ error: 'Missing teamId' }, { status: 400 });
       // Recorded in teamIds too, so the person can switch back themselves.
       await targetRef.set({ teamId, teamIds: FieldValue.arrayUnion(teamId) }, { merge: true });
-      await ensureHotelStaff(db, teamId, targetUid);
       return NextResponse.json({ ok: true });
     }
     if (action === 'block') {

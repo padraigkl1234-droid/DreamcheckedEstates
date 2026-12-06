@@ -41,6 +41,8 @@ export const HIDDEN_ROUTES: readonly string[] = [
   '/operations-control',
   '/park',
   '/scenic',
+  // A removed section; old links and installed shortcuts land on the dashboard.
+  '/hotel',
 ];
 
 export function isHiddenRoute(pathname: string | null): boolean {

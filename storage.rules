@@ -69,13 +69,6 @@ service firebase.storage {
       allow delete: if signedIn();
     }
 
-    // Hotel module photos — one level deeper than the rest.
-    match /hotel/{teamId}/{kind}/{fileName} {
-      allow read: if signedIn();
-      allow create, update: if signedIn() && withinSizeCap();
-      allow delete: if signedIn();
-    }
-
     // CCTV report photos: monitor stills, damage, obstructions.
     match /cctv/{teamId}/{eventId}/{fileName} {
       allow read: if signedIn();

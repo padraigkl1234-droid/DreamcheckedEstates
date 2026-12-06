@@ -3,14 +3,14 @@
 // Moving between the teams you belong to, from the account menu.
 //
 // Switching changes exactly one thing: which team your user document points
-// at. Team data — board notes, site closures, shows, reports, inspections,
-// hotel rooms — is stored against the team and stays there. Your tasks, your
+// at. Team data — board notes, site closures, shows, reports, inspections —
+// is stored against the team and stays there. Your tasks, your
 // archive and your compliance are stored against your uid and come with you.
 // Nothing is deleted on either side, so hopping back and forth is safe.
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ArrowLeftRight, BedDouble, Check, Loader2 } from 'lucide-react';
+import { ArrowLeftRight, Check, Loader2 } from 'lucide-react';
 import { DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 import { useAuth } from '@/components/AuthProvider';
 import { useProfile } from '@/components/ProfileProvider';
@@ -18,7 +18,6 @@ import { useProfile } from '@/components/ProfileProvider';
 interface SwitchableTeam {
   id: string;
   name: string;
-  module: string | null;
 }
 
 export function TeamSwitcher() {
@@ -63,8 +62,7 @@ export function TeamSwitcher() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((data as { error?: string }).error || 'Could not switch team');
       refresh();
-      // A hotel team's home is its own hub, not the estates tracker.
-      router.push(team.module === 'hotel' ? '/hotel' : '/jarvis-tracker');
+      router.push('/jarvis-tracker');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -97,8 +95,6 @@ export function TeamSwitcher() {
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : current ? (
               <Check className="h-4 w-4 text-primary" />
-            ) : team.module === 'hotel' ? (
-              <BedDouble className="h-4 w-4" />
             ) : (
               <span className="h-4 w-4" />
             )}

@@ -7,7 +7,6 @@ import { Pinwheel } from '@/components/icons/Pinwheel';
 import { useAuth } from '@/components/AuthProvider';
 import { useProfile } from '@/components/ProfileProvider';
 import { useT } from '@/components/LanguageProvider';
-import { isHotelTeam } from '@/lib/teams';
 import { isHiddenRoute } from '@/lib/appScope';
 
 // Gates the whole app: signed-out users see a login/signup screen; signed-in
@@ -154,57 +153,18 @@ function TeamArchived() {
   );
 }
 
-const isHotelPath = (p: string | null) => !!p && (p === '/hotel' || p.startsWith('/hotel/'));
-
 export function AppGate({ children }: { children: React.ReactNode }) {
   const { user, loading: authLoading } = useAuth();
-  const { profile, team, loading: profileLoading, teamLoading, isMaster } = useProfile();
+  const { profile, team, loading: profileLoading, isMaster } = useProfile();
   const pathname = usePathname();
   const router = useRouter();
 
-  // Hotel teams live entirely under /hotel; every other team never goes
-  // there. Teams without a module see exactly what they always have.
-  //
-  // The master is above teams and may go anywhere, so they are never bounced
-  // off a page they asked for — but opening the app on a hotel team used to
-  // drop them on the estates tracker, which reads as the wrong team's app.
-  // So for the master the hotel redirect applies at the root only: land on
-  // the hub, then go wherever you like from the menu.
-  const hotel = isHotelTeam(team);
-  const ready = !authLoading && !!user && !profileLoading && !!profile?.teamId && !teamLoading;
-  // The app's front door: the root, or a bare /jarvis-tracker. The installed
-  // app still launches straight at the tracker (its old start_url is cached
-  // in the manifest people already have), and every deliberate visit from
-  // the menu carries ?page=, so a bare tracker URL means "just opened".
-  // Read straight off the URL rather than with useSearchParams: that hook
-  // makes every page behind this gate bail out of static rendering unless
-  // it's wrapped in Suspense, which is what broke the production build. This
-  // is only ever consulted when `ready` is true, and `ready` requires a
-  // signed-in user, so it cannot run while prerendering.
-  const atRoot =
-    pathname === '/' ||
-    (pathname === '/jarvis-tracker' &&
-      (typeof window === 'undefined' || !new URLSearchParams(window.location.search).has('page')));
   // A page that's been switched off (lib/appScope) sends everyone, master
-  // included, back to the dashboard. Hotel teams have their own app and
-  // aren't affected.
-  const hiddenHere = !!user && !hotel && isHiddenRoute(pathname);
-  const redirectTo = hiddenHere
-    ? '/jarvis-tracker?page=dashboard'
-    : !ready
-    ? null
-    : isMaster
-      ? hotel && atRoot
-        ? '/hotel'
-        : null
-      : hotel && !isHotelPath(pathname)
-        ? '/hotel'
-        : !hotel && isHotelPath(pathname)
-          ? '/'
-          : null;
+  // included, back to the dashboard.
+  const hiddenHere = !!user && isHiddenRoute(pathname);
   useEffect(() => {
-    if (redirectTo) router.replace(redirectTo);
-  }, [redirectTo, router]);
+    if (hiddenHere) router.replace('/jarvis-tracker?page=dashboard');
+  }, [hiddenHere, router]);
 
   if (authLoading) return <GateSpinner />;
   if (!user) return <LoginLanding />;
@@ -212,9 +172,6 @@ export function AppGate({ children }: { children: React.ReactNode }) {
   // Master admin is above teams — never gated on team membership.
   if (!isMaster && !profile?.teamId) return <JoinTeam />;
   if (!isMaster && team?.archived) return <TeamArchived />;
-  // Wait for the team doc before rendering either app, so a hotel team never
-  // flashes (or starts loading) the estates dashboard.
-  if (!isMaster && (teamLoading || redirectTo)) return <GateSpinner />;
   if (hiddenHere) return <GateSpinner />;
   return <>{children}</>;
 }
